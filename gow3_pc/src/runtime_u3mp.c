@@ -43033,16 +43033,52 @@ static void kpart_say(int32_t index, const unsigned char *entry) {
 /* AssignTeams collects up to 10 active trackers, but its one-team branch only assigns the
  * first three (0x729397..0x72947b). Raise that loop limit for four-player Arena Survival.
  * The guest still initializes the fourth tracker and runs its normal team assertions. */
+static int arena4_survival_active(void) {
+    return arena4_enabled && net_game_type(net_game_entry()) == 0x11;
+}
+
 static void ABI arena4_team_limit(U3Regs *r) {
     uint64_t *const limit = &r->ret + 1;  /* saved r14 above the stub's stack pointer */
-    if (!arena4_enabled || (uint32_t)r->r8 != 4 || *limit != 3 ||
-        net_game_type(net_game_entry()) != 0x11) return;
+    if ((uint32_t)r->r8 != 4 || *limit != 3 || !arena4_survival_active()) return;
     *limit = 4;
     DPUTS("Comunidad Obesa: AssignTeams assigning four Arena Survival players to team 0");
 }
 
+/* The coop character/spawner tables have three entries. For the fourth tracker reuse the
+ * first spawner while keeping the player's own network identity, team, and loadout. */
+static void ABI arena4_initial_spawner(U3Regs *r) {
+    if (r->rcx == 3 && (uint32_t)r->rsi == 3 && arena4_survival_active()) {
+        r->rsi = 0;
+        DPUTS("Comunidad Obesa: fourth Arena player shares cooperative spawner 0");
+    }
+}
+
+/* AssignTeamToNewMember falls back to team 1 with spawner 0 when all coop spawners
+ * are occupied. In Survival that member belongs on team 0 and can share spawner 0. */
+static void ABI arena4_join_team(U3Regs *r) {
+    if (!arena4_survival_active()) return;
+    *(&r->ret + 1) = 0;  /* saved r15: the fallback team, normally 1 */
+    DPUTS("Comunidad Obesa: Arena late join stays on team 0 with shared spawner 0");
+}
+
 static unsigned build_observe(unsigned char *p, void *handler, const unsigned char *replayed,
                               unsigned length, uintptr_t resume);
+
+static unsigned arena4_build_join_team(unsigned char *p, uintptr_t resume) {
+    if (!arena4_requested) return 0;
+    static const unsigned char save[] = {
+        0x41, 0xbf, 0x01, 0x00, 0x00, 0x00,             /* original mov r15d,1 */
+        0x48, 0x8d, 0xa4, 0x24, 0x68, 0xff, 0xff, 0xff, /* lea rsp,[rsp-0x98] */
+        0x4c, 0x89, 0x7c, 0x24, 0x08                    /* mov [rsp+8],r15 */
+    };
+    static const unsigned char replay[] = {
+        0x4c, 0x8b, 0x7c, 0x24, 0x08,                   /* mov r15,[rsp+8] */
+        0x48, 0x8d, 0xa4, 0x24, 0x98, 0x00, 0x00, 0x00, /* lea rsp,[rsp+0x98] */
+        0x45, 0x31, 0xf6                               /* original xor r14d,r14d: spawner 0 */
+    };
+    memcpy(p, save, sizeof(save));
+    return sizeof(save) + build_observe(p + sizeof(save), (void *)arena4_join_team, replay, sizeof(replay), resume);
+}
 
 static unsigned arena4_build_team_loop(unsigned char *p, uintptr_t resume) {
     if (!arena4_requested) return 0;
@@ -43063,6 +43099,12 @@ static const U3Site sites[] = {
     {"Arena Survival AssignTeams player limit", 0x729438, 8,
      {0x8b, 0x80, 0x90, 0x00, 0x00, 0x00, 0x31, 0xc9, 0x48, 0x8b, 0x94, 0xcb, 0xa0, 0x01, 0x00, 0x00},
      U3_STUB, (void *)(uintptr_t)arena4_build_team_loop},
+    {"Arena Survival shared spawner", 0x72946f, 6,
+     {0x89, 0xb2, 0x2c, 0x04, 0x00, 0x00, 0x48, 0xff, 0xc1, 0x44, 0x39, 0xf1, 0x7c, 0xc3, 0xbf, 0x7d},
+     U3_OBSERVE_MID, (void *)arena4_initial_spawner},
+    {"Arena Survival late join team", 0x72ab81, 9,
+     {0x41, 0xbf, 0x01, 0x00, 0x00, 0x00, 0x45, 0x31, 0xf6, 0x43, 0xc6, 0x84, 0x2c, 0xf7, 0x06, 0x00},
+     U3_STUB, (void *)(uintptr_t)arena4_build_join_team},
     LB_SITES   /* LEADERBOARD: runtime_lb.c */
     {"Reticle query read every frame 0x92b7f0 (PS3 0x72a7d4, RETICULE-RELIRE)", 0x92b7f0, 6, {0x89, 0x58, 0x08, 0x89, 0x58, 0x0c, 0x4d, 0x89, 0xfd, 0x49, 0x63, 0x45, 0x30, 0x48, 0x69, 0xf8},
      U3_OBSERVE_MID, (void *)rq_on_oval},
@@ -44714,7 +44756,7 @@ void runtime_u3mp_install(unsigned char *base, uint64_t size) {
     const char *arena4 = getenv("U3LATAM_ARENA4");
     arena4_requested = arena4 && !strcmp(arena4, "1") && community_header[0];
     arena4_enabled = 0;
-    int arena4_team_installed = 0;
+    unsigned arena4_sites_installed = 0;
     const size_t count = sizeof(sites) / sizeof(sites[0]);
     wik_prepare();                                                          /* WIK: the patch carries &wik_skipped */
     l92_prepare();                                                          /* LISTES-92: the patches carry the block */
@@ -44735,6 +44777,7 @@ void runtime_u3mp_install(unsigned char *base, uint64_t size) {
     }
     for (size_t i = 0; i < count; ++i) {
         const U3Site *s = &sites[i];
+        if (!arena4_requested && s->handler == (void *)arena4_initial_spawner) continue;
         if (!diag && s->handler && site_is_diag(s->handler)) { ++diag_left; continue; }   /* lot moteur 0.8.4 (A2): DIAG-SITES */
         if (s->offset + sizeof(s->expected) > size || memcmp(image + s->offset, s->expected, sizeof(s->expected))) {
             DPRINTF("U3MP: %s at image offset %#" PRIx64 ": original bytes differ, skipped\n", s->name, s->offset);
@@ -44762,7 +44805,9 @@ void runtime_u3mp_install(unsigned char *base, uint64_t size) {
         image[s->offset] = s->kind == U3_CALL ? 0xe8 : 0xe9;   /* CALL: the call pushes site + 5, the handler returns there */
         memcpy(image + s->offset + 1, &rel, 4);
         memset(image + s->offset + 5, 0x90, s->length - 5);
-        if (s->handler == (void *)(uintptr_t)arena4_build_team_loop) arena4_team_installed = 1;
+        if (s->handler == (void *)(uintptr_t)arena4_build_team_loop ||
+            s->handler == (void *)arena4_initial_spawner ||
+            s->handler == (void *)(uintptr_t)arena4_build_join_team) ++arena4_sites_installed;
         DPRINTF("U3MP: %s %s at image offset %#" PRIx64 "\n",
                s->kind == U3_OBSERVE ? "observe" : s->kind == U3_OBSERVE_MID ? "observe (mid-function)" : s->kind == U3_FLAGTEST ? "flag test" : s->kind == U3_CALL ? "call" : s->kind == U3_STUB ? "stub" : "replace",
                s->name, s->offset);
@@ -44770,7 +44815,7 @@ void runtime_u3mp_install(unsigned char *base, uint64_t size) {
     }
     if (arena4_requested) {
         const size_t offset = U3_GAME_TYPE_MAX + sizeof(uint32_t) * 0x11u;
-        if (arena4_team_installed && size >= offset + sizeof(uint32_t)) {
+        if (arena4_sites_installed == 3 && size >= offset + sizeof(uint32_t)) {
             uint32_t *cap = (uint32_t *)(image + offset);
             DWORD previous, ignored;
             if (*cap == 3 && VirtualProtect(cap, sizeof(*cap), PAGE_READWRITE, &previous)) {

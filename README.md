@@ -10,6 +10,8 @@ Descargá [ComunidadObesa-Red.exe](https://github.com/KarimRayhan/comunidad-obes
 
 ## Compilación
 
+En Comunidad Obesa, la opción Arena 4 queda activada por defecto desde v2 y conserva la elección del jugador. Para probar cuatro participantes, usá Co-op Arena Survival en una sala nueva con cuatro clientes actualizados. El parche de cuatro plazas es experimental.
+
 1. Descargá el archivo de código fuente de la versión enlazada arriba. Copiá encima `gow3_pc/` y los archivos del launcher de `lanceur/` de este repositorio.
 2. En MSYS2 CLANG64, seguí `gow3_pc/packaging/windows/README.md` y ejecutá `bash gow3_pc/build.sh`. El runtime de esa compilación se empaqueta como `moteur/gow3_pc/out/community-runtime/Uncharted.exe`.
 3. Para el launcher, ejecutá desde la raíz del árbol `clang -O2 -Wall -Wno-misleading-indentation lanceur/u3_lanceur.c -o ComunidadObesa-Red.exe -lSDL3 -l:libz.a -l:libzstd.a -lws2_32 -lole32 -lshell32 -lwinhttp -lbcrypt -ldwmapi -luuid -ladvapi32 -mwindows`.

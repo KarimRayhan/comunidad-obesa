@@ -474,7 +474,8 @@ static char jeu[512] = "";
 static char pseudo[64] = "", cmd[512] = "";      /* cmd vide : jouer.cmd a cote du lanceur */
 static int community_ui;
 static char community_user[17], community_session[44], community_password[97], community_token[44], community_error[128];
-static int community_focus, community_convert, community_arena4, community_remember;
+static int community_focus, community_convert, community_remember;
+static int community_arena4 = 1;
 enum { COMMUNITY_ACCOUNT_PAGE = 9, CO_USER = 201, CO_PASSWORD, CO_TOKEN, CO_LOGIN, CO_CREATE,
        CO_CONVERT, CO_ARENA, CO_REMEMBER, CO_BACK };
 static char serveur[64] = "89.168.33.77";
@@ -605,6 +606,7 @@ static void ini_lire(void) {
         else if (!strcmp(l, "pseudo")) snprintf(pseudo, sizeof pseudo, "%s", v);
         else if (!strcmp(l, "lancer")) snprintf(cmd, sizeof cmd, "%s", v);
         else if (!strcmp(l, "serveur")) snprintf(serveur, sizeof serveur, "%s", v);
+        else if (!strcmp(l, "community_arena4") && (!strcmp(v, "0") || !strcmp(v, "1"))) community_arena4 = v[0] == '1';
         else if (!strcmp(l, "langue")) langue = atoi(v) & 1;
         else if (!strcmp(l, "voix")) { for (int i = 0; i < N_VOIX; ++i) if (!strcmp(v, VOIX_CODE[i])) voix = i; }   /* VOIX-LANGUES */
         else if (!strcmp(l, "images")) snprintf(ini_images, sizeof ini_images, "%s", v);       /* IMAGES-JEU : gardees, pas utilisees */
@@ -739,6 +741,7 @@ static void ini_ecrire(void) {
     if (dossier_pb == DG_FIGE) dossier_pb = DG_AUCUN;
     amis_propre();
     fprintf(f, "jeu=%s\npseudo=%s\nlancer=%s\nserveur=%s\nlangue=%d\n", jeu, pseudo, cmd, serveur, langue);
+    fprintf(f, "community_arena4=%d\n", community_arena4);
     if (ini_images[0]) fprintf(f, "images=%s\n", ini_images);        /* IMAGES-JEU : l'ancienne ligne, a sa place, telle quelle */
     fprintf(f, "plein=%d\nrelais=%s\nmoteur=%s\nreglages=%d\nsalon=%d\namis=%s\ncle=%s\ninscrit=%d\ndiscord=%s\n",
             plein, relais, moteur, reglages, salon, amis, cle, inscrit, discord_nom);
@@ -6878,7 +6881,7 @@ static void clic(int i, int *fin, int *jouer_apres_dl) {
             if (!community_convert && community_focus == CO_TOKEN) community_focus = CO_PASSWORD;
             SecureZeroMemory(community_token, sizeof community_token);
             break;
-        case CO_ARENA: community_arena4 ^= 1; break;
+        case CO_ARENA: community_arena4 ^= 1; ini_ecrire(); break;
         case CO_REMEMBER: community_remember ^= 1; break;
         case CO_BACK:
             SDL_StopTextInput(fenetre);
@@ -7277,7 +7280,7 @@ int main(int argc, char **argv) {
         snprintf(community_user, sizeof community_user, "%.16s", pseudo);
         if (session) snprintf(community_session, sizeof community_session, "%s", session);
         const char *arena = getenv("U3LATAM_ARENA4");
-        community_arena4 = arena && !strcmp(arena, "1");
+        if (arena && (!strcmp(arena, "1") || !strcmp(arena, "0"))) community_arena4 = arena[0] == '1';
         const char *configured = direct ? serveur : getenv("U3_COMMUNITY_HOST");
         if (!configured) configured = "127.0.0.1";
         IN_ADDR address;

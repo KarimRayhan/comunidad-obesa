@@ -6,7 +6,7 @@ Launcher y servidor comunitario para Uncharted Multiplayer PC. Este repositorio 
 
 El launcher de Comunidad Obesa consulta GitHub Releases al abrir. Verifica la firma RSA del manifiesto con la clave pública instalada y verifica el tamaño y SHA-256 del ZIP antes de reemplazar sus archivos. Si ya estás al día o GitHub no responde, el launcher abre normalmente. Se conservan los datos de cuenta y la configuración del cliente. Si una descarga tarda más que la espera inicial, se puede aplicar la próxima vez que abras el launcher.
 
-La instalación previa al actualizador requiere aplicar una vez el paquete de actualización que proporciona el administrador. El paquete del canal de GitHub contiene el ejecutable y los scripts de Comunidad Obesa.
+Descargá [ComunidadObesa-Instalar.exe](https://github.com/KarimRayhan/comunidad-obesa/releases/download/v1-instalador/ComunidadObesa-Instalar.exe) y abrilo una sola vez. Elegí instalar desde tu copia compatible o actualizar una carpeta `Cliente-Comunidad` existente. De ahí en adelante, abrí `ComunidadObesa-Red.exe`. El instalador deja configurado el servidor de Hamachi de Comunidad Obesa para nuevas instalaciones.
 
 ## Compilación
 
@@ -14,5 +14,6 @@ La instalación previa al actualizador requiere aplicar una vez el paquete de ac
 2. En MSYS2 CLANG64, seguí `gow3_pc/packaging/windows/README.md` y ejecutá `bash gow3_pc/build.sh`. El runtime de esa compilación se empaqueta como `moteur/gow3_pc/out/community-runtime/Uncharted.exe`.
 3. Para el launcher, ejecutá desde la raíz del árbol `clang -O2 -Wall -Wno-misleading-indentation lanceur/u3_lanceur.c -o ComunidadObesa-Red.exe -lSDL3 -l:libz.a -l:libzstd.a -lws2_32 -lole32 -lshell32 -lwinhttp -lbcrypt -ldwmapi -luuid -ladvapi32 -mwindows`.
 4. En el directorio de publicación, prepará los dos ejecutables, `community-play.cmd`, `community-start.cmd` y `moteur/tools/probe_uncharted.py`. Ejecutá `python lanceur/Preparar-Release.py N payload assets` con un número de versión superior al de la publicación anterior. Firmá `assets/community-update.json` con `lanceur/Firmar-Actualizacion.ps1` usando la clave de publicación. Subí el manifiesto, su firma y el ZIP con los nombres generados a la nueva Release.
+5. Para compilar el instalador, prepará un ZIP con `Instalar-Amigos.ps1`, los archivos de instalación en `payload/` (incluida la clave pública), `LICENSE`, `SOURCES.txt` y `licenses-msys2/` para las dependencias redistribuidas. `community-host.txt` es opcional y admite una IPv4 de Hamachi. Ejecutá `powershell -File lanceur/Compilar-Instalador.ps1 -Paquete comunidad.zip -Salida ComunidadObesa-Instalar.exe`. Publicá el instalador en una Release con `--latest=false` para mantener el canal automático en la última versión firmada.
 
 El backend local se ejecuta con `python backend/server.py` y permite configurar cuenta, perfil y juego. Los perfiles y la base SQLite pertenecen a cada instalación del backend.

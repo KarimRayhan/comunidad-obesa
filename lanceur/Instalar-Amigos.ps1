@@ -81,6 +81,23 @@ if (Test-Path -LiteralPath $Destino) {
         -not (Test-Path -LiteralPath "$Destino\moteur\gow3_pc\out\community-runtime\Uncharted.exe")) {
         throw 'El destino existente no es una instalación de Comunidad Obesa.'
     }
+    $versionPath = Join-Path $Destino 'community-version.txt'
+    $packageVersionPath = Join-Path $PSScriptRoot 'payload\community-version.txt'
+    if ((Test-Path -LiteralPath $versionPath -PathType Leaf) -and
+        (Test-Path -LiteralPath $packageVersionPath -PathType Leaf) -and
+        [long]([IO.File]::ReadAllText($versionPath).Trim()) -gt [long]([IO.File]::ReadAllText($packageVersionPath).Trim())) {
+        $notice = 'Tu instalación ya tiene una versión más nueva. Abrí ComunidadObesa-Red.exe normalmente.'
+        if ($Interactivo) { [Windows.Forms.MessageBox]::Show($notice, 'Comunidad Obesa') | Out-Null }
+        Write-Output $notice
+        return
+    }
+    $launcherFile = Join-Path $Destino 'ComunidadObesa-Red.exe'
+    try {
+        $launcherHandle = [IO.File]::Open($launcherFile, 'Open', 'ReadWrite', 'None')
+        $launcherHandle.Dispose()
+    } catch [IO.IOException] {
+        throw 'Cerrá ComunidadObesa-Red.exe antes de actualizar.'
+    }
     $runtime = 'moteur\gow3_pc\out\community-runtime\Uncharted.exe'
     Copy-Item -LiteralPath "$PSScriptRoot\payload\$runtime" -Destination (
         Join-Path (Split-Path "$Destino\$runtime") 'Uncharted.pending.exe')
@@ -138,6 +155,15 @@ if (Test-Path -LiteralPath "$Cliente\$relative\net18.bin") {
     Write-Warning 'La copia original todavía no tiene Net18 en caché. Hace falta una caché compatible o los recursos CDN autorizados para entrar.'
 }
 Copy-Tree "$PSScriptRoot\payload" $Destino @('/E')
+if (Test-Path -LiteralPath "$PSScriptRoot\licenses-msys2" -PathType Container) {
+    Copy-Tree "$PSScriptRoot\licenses-msys2" "$Destino\licenses\comunidad-msys2" @('/E')
+}
+foreach ($notice in @('LICENSE', 'SOURCES.txt')) {
+    $noticePath = Join-Path $PSScriptRoot $notice
+    if (Test-Path -LiteralPath $noticePath -PathType Leaf) {
+        Copy-Item -LiteralPath $noticePath -Destination (Join-Path $Destino "Comunidad-$notice")
+    }
+}
 Install-Dlaa $Destino
 $config = @("jeu=$Juego", "maj=$Actualizacion", "serveur=$communityAddress", 'maj_url=0', 'journaux=0', 'langue=1', 'voix=en')
 [IO.File]::WriteAllLines("$Destino\u3_lanceur.ini", $config, [Text.UTF8Encoding]::new($false))

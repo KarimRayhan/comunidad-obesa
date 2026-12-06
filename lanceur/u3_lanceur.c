@@ -473,11 +473,11 @@ static struct { Img i; int x0, y0, w, h; } logos[2];
 static char jeu[512] = "";
 static char pseudo[64] = "", cmd[512] = "";      /* cmd vide : jouer.cmd a cote du lanceur */
 static int community_ui;
-static char community_user[17], community_session[44], community_password[97], community_token[44], community_error[128];
-static int community_focus, community_convert, community_remember;
+static char community_user[17], community_session[44], community_password[97], community_error[128];
+static int community_focus, community_remember;
 static int community_arena4 = 1;
-enum { COMMUNITY_ACCOUNT_PAGE = 9, CO_USER = 201, CO_PASSWORD, CO_TOKEN, CO_LOGIN, CO_CREATE,
-       CO_CONVERT, CO_ARENA, CO_REMEMBER, CO_BACK };
+enum { COMMUNITY_ACCOUNT_PAGE = 9, CO_USER = 201, CO_PASSWORD, CO_LOGIN, CO_CREATE, CO_ARENA, CO_REMEMBER, CO_BACK };
+enum { CO_REMEMBER_Y = 317, CO_ACTION_Y = 368, CO_OPTIONS_Y = 421 };
 static char serveur[64] = "89.168.33.77";
 static char http_donnees[96] = "";               /* hote:port des donnees ; vide : serveur, port 80 */
 static int salon = 7303;                         /* port du salon : 7303 les PC (sortie), 6303 les PS3 */
@@ -1424,10 +1424,15 @@ static int item_at(int x, int y) {
         if (x < x0 || x >= x0 + 410) return -1;
         if (y >= 198 && y < 238) return CO_USER;
         if (y >= 266 && y < 306) return CO_PASSWORD;
-        if (community_convert && y >= 334 && y < 374) return CO_TOKEN;
-        if (y >= 393 && y < 434) return x < x0 + 202 ? CO_LOGIN : CO_CREATE;
-        if (y >= 445 && y < 479) return CO_CONVERT;
-        if (y >= 483 && y < 517) return x < x0 + 166 ? CO_ARENA : x < x0 + 320 ? CO_REMEMBER : CO_BACK;
+        if (y >= CO_REMEMBER_Y && y < CO_REMEMBER_Y + 34 && x < x0 + 145) return CO_REMEMBER;
+        if (y >= CO_ACTION_Y && y < CO_ACTION_Y + 41) {
+            if (x < x0 + 196) return CO_LOGIN;
+            if (x >= x0 + 210) return CO_CREATE;
+        }
+        if (y >= CO_OPTIONS_Y && y < CO_OPTIONS_Y + 34) {
+            if (x < x0 + 158) return CO_ARENA;
+            if (x >= x0 + 320) return CO_BACK;
+        }
         return -1;
     }
     if (ecran == 0) {
@@ -5322,11 +5327,11 @@ static void dessiner(Img *b, int sur) {
     const int x = PX + 16;
     char t[160];
     if (community_ui && ecran == COMMUNITY_ACCOUNT_PAGE) {
-        static const char *const labels[] = {"Usuario", "Contraseña", "Token anterior"};
-        const char *const values[] = {community_user, community_password, community_token};
+        static const char *const labels[] = {"Usuario", "Contraseña"};
+        const char *const values[] = {community_user, community_password};
         papier(b, PX, PY, 442, PH);
         draw_text(b, x, PY + 13, "Comunidad Obesa", 32, 245, 228, 190);
-        for (int field = 0; field < (community_convert ? 3 : 2); ++field) {
+        for (int field = 0; field < 2; ++field) {
             const int top = 172 + field * 68;
             char masked[33];
             const size_t n = strlen(values[field]) < sizeof masked - 1 ? strlen(values[field]) : sizeof masked - 1;
@@ -5336,13 +5341,12 @@ static void dessiner(Img *b, int sur) {
             bouton(b, x, top + 26, 410, 40, field ? masked : values[field],
                    sur == CO_USER + field || community_focus == CO_USER + field, 0, 1);
         }
-        bouton(b, x, 393, 196, 41, community_convert ? "Cambiar contraseña" : "Iniciar sesión", sur == CO_LOGIN, 1, 1);
-        bouton(b, x + 210, 393, 200, 41, "Crear cuenta", sur == CO_CREATE, 0, !community_convert);
-        bouton(b, x, 445, 410, 34, community_convert ? "Volver al inicio de sesión" : "Ya tengo un token", sur == CO_CONVERT, 0, 1);
-        bouton(b, x, 483, 158, 34, community_arena4 ? "Arena 4: Sí" : "Arena 4: No", sur == CO_ARENA, 0, 1);
-        bouton(b, x + 166, 483, 145, 34, community_remember ? "Recordar: Sí" : "Recordar: No", sur == CO_REMEMBER, 0, 1);
-        bouton(b, x + 320, 483, 90, 34, "Volver", sur == CO_BACK, 0, 1);
-        texte_ajuste(b, x, 521, 410, community_error, 17, 12, 255, 205, 156);
+        bouton(b, x, CO_REMEMBER_Y, 145, 34, community_remember ? "Recordar: Sí" : "Recordar: No", sur == CO_REMEMBER, 0, 1);
+        bouton(b, x, CO_ACTION_Y, 196, 41, "Iniciar sesión", sur == CO_LOGIN, 1, 1);
+        bouton(b, x + 210, CO_ACTION_Y, 200, 41, "Crear cuenta", sur == CO_CREATE, 0, 1);
+        bouton(b, x, CO_OPTIONS_Y, 158, 34, community_arena4 ? "Arena 4: Sí" : "Arena 4: No", sur == CO_ARENA, 0, 1);
+        bouton(b, x + 320, CO_OPTIONS_Y, 90, 34, "Volver", sur == CO_BACK, 0, 1);
+        texte_ajuste(b, x, 467, 410, community_error, 17, 12, 255, 205, 156);
     } else if (ecran == 0) {
         papier(b, PX, PY, PW, PH);
         const int w = PW - 32;
@@ -6761,7 +6765,7 @@ static void maj_signaler(SDL_Window *w) {
 }
 /* un clic sur la zone i de l'ecran courant */
 static char *community_input(void) {
-    return community_focus == CO_USER ? community_user : community_focus == CO_TOKEN ? community_token : community_password;
+    return community_focus == CO_USER ? community_user : community_password;
 }
 
 static int community_credential(const char *value) {
@@ -6813,7 +6817,7 @@ static void community_save_password(void) {
 
 static void community_append(const char *text) {
     char *out = community_input();
-    const size_t limit = community_focus == CO_USER ? 16 : community_focus == CO_TOKEN ? 43 : 96;
+    const size_t limit = community_focus == CO_USER ? 16 : 96;
     size_t length = strlen(out);
     for (const unsigned char *p = (const unsigned char *)text; *p;) {
         const size_t bytes = *p < 0x80 ? 1 : *p >= 0xf0 ? 4 : *p >= 0xe0 ? 3 : 2;
@@ -6828,22 +6832,17 @@ static void community_append(const char *text) {
 }
 
 static void community_submit(int create) {
-    if (create && community_convert) return;
-    if (!community_user[0] || strlen(community_password) < 8 ||
-        (community_convert && !community_credential(community_token))) {
+    if (!community_user[0] || strlen(community_password) < 8) {
         snprintf(community_error, sizeof community_error, "Revisá el usuario y la contraseña (mínimo 8 caracteres).");
         return;
     }
     char body[400], hex[193], response[96];
     size_t length = strlen(community_password);
     for (size_t i = 0; i < length; ++i) snprintf(hex + 2*i, 3, "%02x", (unsigned char)community_password[i]);
-    snprintf(body, sizeof body, "pseudo=%s\npassword=%s\ncle=%s\n",
-        community_user, hex, community_convert ? community_token : "");
-    DWORD status = community_api(community_convert ? L"/cuenta/convertir" : create ? L"/cuenta/registro" : L"/cuenta/login",
-                                 body, response, sizeof response);
+    snprintf(body, sizeof body, "pseudo=%s\npassword=%s\n", community_user, hex);
+    DWORD status = community_api(create ? L"/cuenta/registro" : L"/cuenta/login", body, response, sizeof response);
     SecureZeroMemory(body, sizeof body);
     SecureZeroMemory(hex, sizeof hex);
-    SecureZeroMemory(community_token, sizeof community_token);
     if (status == 200 && !strncmp(response, "ok\nsession=", 11)) {
         response[strcspn(response + 11, "\n") + 11] = 0;
         if (community_credential(response + 11)) {
@@ -6852,7 +6851,7 @@ static void community_submit(int create) {
             memcpy(community_session, response + 11, sizeof community_session);
             snprintf(pseudo, sizeof pseudo, "%s", community_user);
             community_error[0] = 0;
-            community_convert = community_focus = 0;
+            community_focus = 0;
             en_ligne = 1;
             SDL_StopTextInput(fenetre);
             ini_ecrire();
@@ -6872,23 +6871,17 @@ static void clic(int i, int *fin, int *jouer_apres_dl) {
     if (i == FERMER) { *fin = fermer_pendant_jeu(); return; }   /* PRESENCE-GARDE : pendant la partie, reduit */
     if (community_ui && ecran == COMMUNITY_ACCOUNT_PAGE) {
         switch (i) {
-        case CO_USER: case CO_PASSWORD: case CO_TOKEN:
+        case CO_USER: case CO_PASSWORD:
             community_focus = i;
             SDL_StartTextInput(fenetre);
             break;
         case CO_LOGIN: case CO_CREATE: community_submit(i == CO_CREATE); break;
-        case CO_CONVERT:
-            community_convert ^= 1;
-            if (!community_convert && community_focus == CO_TOKEN) community_focus = CO_PASSWORD;
-            SecureZeroMemory(community_token, sizeof community_token);
-            break;
         case CO_ARENA: community_arena4 ^= 1; ini_ecrire(); break;
         case CO_REMEMBER: community_remember ^= 1; break;
         case CO_BACK:
             SDL_StopTextInput(fenetre);
             community_focus = 0;
             SecureZeroMemory(community_password, sizeof community_password);
-            SecureZeroMemory(community_token, sizeof community_token);
             ecran = 0;
             break;
         }
@@ -8274,8 +8267,7 @@ int main(int argc, char **argv) {
                 if (key == SDLK_ESCAPE) clic(CO_BACK, &fin, &jouer_apres_dl);
                 else if ((key == SDLK_RETURN || key == SDLK_KP_ENTER) && !ev.key.repeat) community_submit(0);
                 else if (key == SDLK_TAB && !ev.key.repeat) {
-                    const int next = !community_focus || community_focus == CO_TOKEN ? CO_USER :
-                        community_focus == CO_USER ? CO_PASSWORD : community_convert ? CO_TOKEN : CO_USER;
+                    const int next = community_focus == CO_USER ? CO_PASSWORD : CO_USER;
                     clic(next, &fin, &jouer_apres_dl);
                 } else if (community_focus && key == SDLK_BACKSPACE) {
                     char *input = community_input();

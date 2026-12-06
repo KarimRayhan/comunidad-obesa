@@ -494,6 +494,7 @@ static int journaux = 1;                         /* JOURNAUX-AUTO : 0 (ini journ
 static int maj_controle = 1;                     /* 0 (ini maj_controle=0) : Jouer lance meme sans 1.02 valable, comme avant */
 static int dossier_controle = 1;                 /* LANCEUR-DIAG : 0 (ini dossier_controle=0) : un dossier temporaire n'est pas refuse (essais) */
 static char base_dir[600];                       /* le dossier du lanceur, fini par \ */
+static char community_footer[64] = "Comunidad Obesa";
 static int saisie;                               /* saisie en cours : 1 le pseudo, 2 les amis */
 static char amis[17 * 256 + 64] = "";           /* pseudos des amis, separes par des virgules -> GOW3_U3MP_FRIENDS ; AMIS-100
                                                     (15 nov. 2026) : 100 amis de 16 caracteres, comme la liste de la PS3 (400
@@ -5313,7 +5314,7 @@ static void dessiner(Img *b, int sur) {
     }
     memcpy(b->p, fond.p, (size_t)fond.w * fond.h * 4);
     if (!(ecran == 0 && page_amis)) {             /* le credit, sauf sous la page Amis (son panneau descend jusque-la) */
-        const char *credit = community_ui ? "Comunidad Obesa" : tr("Uncharted Multiplayer - par Sasi_Slk");
+        const char *credit = community_ui ? community_footer : tr("Uncharted Multiplayer - par Sasi_Slk");
         draw_text(b, SW - text_width(credit, 20) - 18, SH - 30, credit, 20, 240, 232, 214);
     }
     if (sur == FERMER) rrect(b, SW - 46, 10, 36, 36, 8, 150, 118, 84, 0.84f);
@@ -7230,6 +7231,20 @@ static void essai_diag_ecrire(FILE *f, const char *sortie) {
     FILE *r = fopen(pr, "wb");
     if (r) { if (dem_copie) fputs(dem_copie, r); fclose(r); }
 }
+static void community_read_version(void) {
+    char path[700], version[32];
+    snprintf(path, sizeof path, "%scommunity-version.txt", base_dir);
+    FILE *file = fopen(path, "r");
+    if (!file) return;
+    const int read = fgets(version, sizeof version, file) != NULL;
+    fclose(file);
+    if (!read) return;
+    const size_t digits = strspn(version, "0123456789");
+    if (digits && digits <= 20 && version[0] != '0' &&
+        version[digits + strspn(version + digits, "\r\n")] == '\0')
+        snprintf(community_footer, sizeof community_footer, "Comunidad Obesa v%.*s", (int)digits, version);
+}
+
 static int community_update_at_start(void) {
     char python[700], script[700], command[1500];
     snprintf(python, sizeof python, "%smoteur\\python\\python.exe", base_dir);
@@ -7314,6 +7329,7 @@ int main(int argc, char **argv) {
         snprintf(cmd, sizeof cmd, "%scommunity-play.cmd", base);
     }
     if (argc == 1 && community_ui && community_update_at_start()) return 0;
+    if (community_ui) community_read_version();
     dossier_controler();                                    /* LANCEUR-DIAG : dossier temporaire, ou qui ne s'ecrit pas ? */
     if (argc == 2 && !strcmp(argv[1], "--jeu-ouvert")) return jeu_ouvert();
     if (argc >= 4 && !strcmp(argv[1], "--essai-diag")) {    /* essais (LANCEUR-DIAG), sans fenetre : <fichier> puis

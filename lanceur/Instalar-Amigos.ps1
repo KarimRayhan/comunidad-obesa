@@ -47,7 +47,7 @@ if ($Interactivo) {
             $form.Controls.AddRange(@($caption, $field, $browse))
             $fields[$key] = $field
         }
-        Add-FolderRow 'client' 'Cliente de Uncharted Multiplayer PC (carpeta con jouer.cmd)' 12
+        Add-FolderRow 'client' 'Instalación local con los datos de Uncharted Multiplayer PC' 12
         Add-FolderRow 'game' 'Juego de PS4 (carpeta CUSA02320)' 64
         Add-FolderRow 'target' 'Dónde instalar Comunidad Obesa' 116 $true
         Add-FolderRow 'patch' 'Parche 1.02 (opcional si está en otra carpeta)' 168
@@ -173,8 +173,11 @@ if (-not $Actualizacion -and (Test-Path -LiteralPath "$Juego-patch")) {
     $Actualizacion = "$Juego-patch"
 }
 if ($Actualizacion) { $Actualizacion = (Resolve-Path -LiteralPath $Actualizacion).Path }
-if (-not (Test-Path -LiteralPath "$Cliente\jouer.cmd") -or
-    -not (Test-Path -LiteralPath "$Cliente\donnees\u3online\VERSION") -or
+if (-not (Test-Path -LiteralPath "$Cliente\donnees\u3online\VERSION" -PathType Leaf) -or
+    -not (Test-Path -LiteralPath "$Cliente\moteur\python\python.exe" -PathType Leaf) -or
+    -not (Test-Path -LiteralPath "$Cliente\moteur\gow3_pc\scripts\prepare.py" -PathType Leaf) -or
+    -not (Test-Path -LiteralPath "$Cliente\jouer.cmd" -PathType Leaf) -or
+    -not (Test-Path -LiteralPath "$Cliente\SDL3.dll" -PathType Leaf) -or
     -not (Test-Path -LiteralPath "$Juego\big3-ps4_Shipping.elf")) { throw 'Revisá las rutas del cliente y del juego.' }
 if ($Destino.StartsWith($Cliente + '\', [StringComparison]::OrdinalIgnoreCase) -or
     $Destino.StartsWith($Juego + '\', [StringComparison]::OrdinalIgnoreCase)) { throw 'Usá una carpeta separada.' }
@@ -185,7 +188,26 @@ function Copy-Tree($From, $To, $Options) {
     if ($LASTEXITCODE -ge 8) { throw "No se pudo copiar desde $From" }
 }
 New-Item -ItemType Directory -Path $Destino | Out-Null
-Copy-Tree $Cliente $Destino @('/E','/XD',"$Cliente\moteur\analysis",'/XF','u3_lanceur.ini','Uncharted Multiplayer.exe')
+$null = New-Item -ItemType Directory -Path "$Destino\moteur\analysis" -Force
+# Keep the original game data and support files without copying another launcher or its settings.
+foreach ($relativePath in @('donnees\u3online','donnees\fait','licenses','moteur\launcher\assets',
+        'moteur\python','moteur\tools\defaults','moteur\gow3_pc\scripts','moteur\gow3_pc\fsr4_shaders')) {
+    $sourcePath = Join-Path $Cliente $relativePath
+    if (Test-Path -LiteralPath $sourcePath -PathType Container) {
+        Copy-Tree $sourcePath (Join-Path $Destino $relativePath) @('/E','/XD','__pycache__')
+    }
+}
+foreach ($relativePath in @('jouer.cmd','donnees.txt','LICENSE.txt','SDL3.dll','libiconv-2.dll',
+        'moteur\VERSION','moteur\tools\hang_report.py','moteur\tools\net_overlay.py',
+        'moteur\gow3_pc\out\gow3_dlss.dll','moteur\gow3_pc\out\nvngx_dlss.dll')) {
+    $sourcePath = Join-Path $Cliente $relativePath
+    if (Test-Path -LiteralPath $sourcePath -PathType Leaf) {
+        $targetPath = Join-Path $Destino $relativePath
+        $null = New-Item -ItemType Directory -Path (Split-Path -Parent $targetPath) -Force
+        [IO.File]::Copy($sourcePath, $targetPath)
+        [IO.File]::SetLastWriteTimeUtc($targetPath, [IO.File]::GetLastWriteTimeUtc($sourcePath))
+    }
+}
 $relative = 'moteur\analysis\uncharted-user\download0\CUSA02320'
 if (Test-Path -LiteralPath "$Cliente\$relative\net18.bin") {
     Copy-Tree "$Cliente\$relative" "$Destino\$relative" @('net18.bin','net18.ps4.bin','net18.ps4.bin.src')

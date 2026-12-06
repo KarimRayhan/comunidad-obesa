@@ -3,6 +3,7 @@
     [string]$Juego,
     [string]$Actualizacion,
     [string]$Destino = (Join-Path $PSScriptRoot 'Cliente-Comunidad'),
+    [string]$RutaResultado,
     [switch]$Interactivo,
     [switch]$SoloActualizar
 )
@@ -17,30 +18,73 @@ if ($Interactivo) {
             if ($dialog.ShowDialog() -eq 'OK') { return $dialog.SelectedPath }
         } finally { $dialog.Dispose() }
     }
-    $choice = if ($SoloActualizar) { 'No' } else { [Windows.Forms.MessageBox]::Show(
-        "¿Es la primera instalación?`n`nSí: instalar. No: actualizar una copia de Comunidad Obesa.",
-        'Comunidad Obesa', 'YesNoCancel', 'Question') }
-    if ($choice -eq 'Cancel') { return }
-    if ($choice -eq 'Yes') {
-        $Cliente = Elegir-Carpeta 'Elegí la carpeta del cliente de Uncharted Multiplayer que contiene jouer.cmd.'
-        if (-not $Cliente) { return }
-        $Juego = Elegir-Carpeta 'Elegí la carpeta CUSA02320 de tu juego.'
-        if (-not $Juego) { return }
-        if (-not (Test-Path -LiteralPath "$Juego-patch") -and
-            [Windows.Forms.MessageBox]::Show('¿Tenés el parche 1.02 en otra carpeta?', 'Comunidad Obesa', 'YesNo') -eq 'Yes') {
-            $Actualizacion = Elegir-Carpeta 'Elegí la carpeta del parche 1.02.'
-            if (-not $Actualizacion) { return }
-        }
-        $parent = Elegir-Carpeta 'Elegí dónde crear la carpeta Cliente-Comunidad.' $true
-        if (-not $parent) { return }
-        $Destino = Join-Path $parent 'Cliente-Comunidad'
-        if (Test-Path -LiteralPath $Destino) { throw 'Cliente-Comunidad ya existe ahí. Elegí actualizar o usá otra carpeta.' }
-    } else {
+    if ($SoloActualizar) {
         $Destino = Elegir-Carpeta 'Elegí la carpeta Cliente-Comunidad que ya usás.'
         if (-not $Destino) { return }
+    } else {
+        $form = New-Object Windows.Forms.Form
+        $form.Text = 'Comunidad Obesa'
+        $form.ClientSize = [Drawing.Size]::new(580, 280)
+        $form.StartPosition = 'CenterScreen'
+        $form.FormBorderStyle = 'FixedDialog'
+        $form.MaximizeBox = $false
+        $fields = @{}
+        function Add-FolderRow([string]$key, [string]$label, [int]$y, [bool]$newFolder = $false) {
+            $caption = New-Object Windows.Forms.Label
+            $caption.Text = $label
+            $caption.SetBounds(16, $y, 548, 18)
+            $field = New-Object Windows.Forms.TextBox
+            $field.SetBounds(16, ($y + 20), 440, 24)
+            $browse = New-Object Windows.Forms.Button
+            $browse.Text = 'Elegir…'
+            $browse.SetBounds(464, ($y + 18), 100, 26)
+            $browse.Tag = @($field, $label, $newFolder)
+            $browse.Add_Click({
+                param($sender, $eventArgs)
+                $folder = Elegir-Carpeta $sender.Tag[1] $sender.Tag[2]
+                if ($folder) { $sender.Tag[0].Text = $folder }
+            })
+            $form.Controls.AddRange(@($caption, $field, $browse))
+            $fields[$key] = $field
+        }
+        Add-FolderRow 'client' 'Cliente de Uncharted Multiplayer PC (carpeta con jouer.cmd)' 12
+        Add-FolderRow 'game' 'Juego de PS4 (carpeta CUSA02320)' 64
+        Add-FolderRow 'target' 'Dónde instalar Comunidad Obesa' 116 $true
+        Add-FolderRow 'patch' 'Parche 1.02 (opcional si está en otra carpeta)' 168
+        $fields['target'].Text = Join-Path ([Environment]::GetFolderPath('LocalApplicationData')) 'ComunidadObesa'
+        $start = New-Object Windows.Forms.Button
+        $start.Text = 'Instalar y abrir'
+        $start.DialogResult = 'OK'
+        $start.SetBounds(424, 232, 140, 30)
+        $existing = New-Object Windows.Forms.Button
+        $existing.Text = 'Ya tengo Comunidad Obesa'
+        $existing.DialogResult = 'Retry'
+        $existing.SetBounds(16, 232, 192, 30)
+        $form.AcceptButton = $start
+        $form.Controls.AddRange(@($start, $existing))
+        try { $choice = $form.ShowDialog() } finally {
+            $Cliente = $fields['client'].Text.Trim()
+            $Juego = $fields['game'].Text.Trim()
+            $parent = $fields['target'].Text.Trim()
+            $Actualizacion = $fields['patch'].Text.Trim()
+            $form.Dispose()
+        }
+        if ($choice -eq 'Retry') {
+            $Destino = Elegir-Carpeta 'Elegí la carpeta Cliente-Comunidad que ya usás.'
+            if (-not $Destino) { return }
+            $SoloActualizar = $true
+        } elseif ($choice -eq 'OK') {
+            if (-not $Cliente -or -not $Juego -or -not $parent) { throw 'Elegí las tres carpetas requeridas.' }
+            $Destino = Join-Path $parent 'Cliente-Comunidad'
+            if (Test-Path -LiteralPath $Destino) { throw 'Esa carpeta ya existe. Elegí Ya tengo Comunidad Obesa o instalá en otra ubicación.' }
+        } else { return }
     }
 }
 $Destino = [IO.Path]::GetFullPath($Destino)
+function Finalizar-Instalacion([string]$Mensaje) {
+    if ($RutaResultado) { [IO.File]::WriteAllText($RutaResultado, $Destino, [Text.UTF8Encoding]::new($false)) }
+    elseif ($Interactivo) { [Windows.Forms.MessageBox]::Show($Mensaje, 'Comunidad Obesa') | Out-Null }
+}
 $communityAddress = '127.0.0.1'
 $addressFile = Join-Path $PSScriptRoot 'community-host.txt'
 if (Test-Path -LiteralPath $addressFile -PathType Leaf) {
@@ -87,7 +131,7 @@ if (Test-Path -LiteralPath $Destino) {
         (Test-Path -LiteralPath $packageVersionPath -PathType Leaf) -and
         [long]([IO.File]::ReadAllText($versionPath).Trim()) -gt [long]([IO.File]::ReadAllText($packageVersionPath).Trim())) {
         $notice = 'Tu instalación ya tiene una versión más nueva. Abrí ComunidadObesa-Red.exe normalmente.'
-        if ($Interactivo) { [Windows.Forms.MessageBox]::Show($notice, 'Comunidad Obesa') | Out-Null }
+        Finalizar-Instalacion $notice
         Write-Output $notice
         return
     }
@@ -118,7 +162,7 @@ if (Test-Path -LiteralPath $Destino) {
     }
     Install-Dlaa $Destino
     Write-Output 'Runtime preparado. Cerrá el juego y volvé a abrirlo desde tu launcher de Comunidad Obesa.'
-    if ($Interactivo) { [Windows.Forms.MessageBox]::Show("Actualización lista.`n`n$Destino\ComunidadObesa-Red.exe", 'Comunidad Obesa') | Out-Null }
+    Finalizar-Instalacion "Actualización lista.`n`n$Destino\ComunidadObesa-Red.exe"
     return
 }
 if ($SoloActualizar) { throw 'Elegí la carpeta Cliente-Comunidad ya instalada.' }
@@ -168,4 +212,4 @@ Install-Dlaa $Destino
 $config = @("jeu=$Juego", "maj=$Actualizacion", "serveur=$communityAddress", 'maj_url=0', 'journaux=0', 'langue=1', 'voix=en')
 [IO.File]::WriteAllLines("$Destino\u3_lanceur.ini", $config, [Text.UTF8Encoding]::new($false))
 Write-Output "Launcher: $Destino\ComunidadObesa-Red.exe"
-if ($Interactivo) { [Windows.Forms.MessageBox]::Show("Instalación lista.`n`n$Destino\ComunidadObesa-Red.exe", 'Comunidad Obesa') | Out-Null }
+Finalizar-Instalacion "Instalación lista.`n`n$Destino\ComunidadObesa-Red.exe"

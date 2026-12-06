@@ -6,7 +6,7 @@ Launcher y servidor comunitario para Uncharted Multiplayer PC. Este repositorio 
 
 El launcher de Comunidad Obesa consulta GitHub Releases al abrir. Verifica la firma RSA del manifiesto con la clave pública instalada y verifica el tamaño y SHA-256 del ZIP antes de reemplazar sus archivos. Si ya estás al día o GitHub no responde, el launcher abre normalmente. Se conservan los datos de cuenta y la configuración del cliente. Si una descarga tarda más que la espera inicial, se puede aplicar la próxima vez que abras el launcher.
 
-Descargá [ComunidadObesa-Instalar.exe](https://github.com/KarimRayhan/comunidad-obesa/releases/download/v1-instalador/ComunidadObesa-Instalar.exe) y abrilo una sola vez. Elegí instalar desde tu copia compatible o actualizar una carpeta `Cliente-Comunidad` existente. De ahí en adelante, abrí `ComunidadObesa-Red.exe`. El instalador deja configurado el servidor de Hamachi de Comunidad Obesa para nuevas instalaciones.
+Descargá [ComunidadObesa-Red.exe](https://github.com/KarimRayhan/comunidad-obesa/releases/download/v1-instalador/ComunidadObesa-Red.exe). Si detecta `Cliente-Comunidad`, abre el launcher y consulta las actualizaciones. Si todavía faltan carpetas, muestra una ventana para elegir el cliente, el juego de PS4 y dónde instalar. Después abre el launcher automáticamente. La instalación conserva la ubicación elegida y deja configurado el servidor de Hamachi de Comunidad Obesa.
 
 ## Compilación
 

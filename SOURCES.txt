@@ -1,0 +1,6 @@
+Uncharted Multiplayer - sources (GNU GPL v2 or later, see gow3_pc/LICENSE)
+Version 2026.12.04-2 (data donnees-20261204-2).
+
+gow3_pc/          the engine (gow3_pc + shadPS4 video core, with the Uncharted multiplayer port). Build: gow3_pc/build.sh (MSYS2).
+lanceur/          the launcher (u3_lanceur.c, lanceur_en.h = English texts, build.sh).
+outils_sortie/    assembler.py, emballer_donnees.py, publier_github.py.

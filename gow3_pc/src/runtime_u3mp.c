@@ -4704,11 +4704,14 @@ static void sg_party_leave_note(int after);   /* C1, defined with the launch's l
 static void r3_party_frame(void) {
     static int read, off, injected;
     static uint64_t room;
+    static const char *room_file;
+    static ULONGLONG next_join_poll;
     static uint32_t logged_state = 0xffffffffu;
     if (!read) {
         read = 1;
         const char *machine = getenv("GOW3_U3MP_PARTY_MACHINE");
         off = machine && !strcmp(machine, "0");
+        if (community_header[0]) room_file = getenv("U3LATAM_BOT_ROOM_FILE");
         const char *join = getenv("GOW3_U3MP_JOIN_ROOM");
         if (join && *join) {
             char *end;
@@ -4733,9 +4736,26 @@ static void r3_party_frame(void) {
     if (sm_case(&session_manager, party) < 0) return;
     /* SG: the shortcut takes the invitation's way now (PAGE_WAIT "joining the party", PS3 0x28c71c), once the menu stands
      * on PAGE_MULTIPLAYER, so that the joiner's menu changes as on PS3; it stays a test shortcut (SALON_GROUPE_P2P.md). */
-    if (room && !injected && *(volatile uint32_t *)(party + PARTY_MACHINE_STATE) == 0 &&
-        !*(volatile uint64_t *)(party + SESSION_ROOM) && !*(volatile uint64_t *)(party + PARTY_JOIN_ROOM))
-        injected = sg_join_shortcut(room);
+    if (*(volatile uint32_t *)(party + PARTY_MACHINE_STATE) == 0 &&
+        !*(volatile uint64_t *)(party + SESSION_ROOM) && !*(volatile uint64_t *)(party + PARTY_JOIN_ROOM)) {
+        if (room && !injected) injected = sg_join_shortcut(room);
+        if (room_file && *room_file && GetTickCount64() >= next_join_poll) {
+            next_join_poll = GetTickCount64() + 3000;
+            FILE *file = fopen(room_file, "r");
+            if (file) {
+                char id[32];
+                if (fgets(id, sizeof(id), file)) {
+                    id[strcspn(id, "\r\n")] = '\0';
+                    const size_t length = strlen(id);
+                    if (length && length <= 16 && strspn(id, "0123456789abcdefABCDEF") == length) {
+                        const uint64_t target = strtoull(id, NULL, 16);
+                        if (target && sg_join_shortcut(target)) next_join_poll += 5000;
+                    }
+                }
+                fclose(file);
+            }
+        }
+    }
     sg_party_leave_note(0);                                                    /* C1: the reasons, before the machine */
     ((U3PartyMachine)(uintptr_t)(image + U3_PARTY_MACHINE))(party);            /* 0x292eb4..0x292eb8 bl 0x360d70 */
     sg_party_leave_note(1);                                                    /* C1: one line if it leaves the party */
@@ -12951,6 +12971,7 @@ static void m372_send(unsigned char *player, uint32_t mask, const unsigned char 
 #define TR_OUTFIT         0x42cu  /* i32, PS3 +0x30c (0x7896f5 = 0x36f388) */
 #define TR_LET_ME_SEE     0x58cu  /* i32, PS3 +0x404 (0x7881eb = 0x36e948) */
 #define TR_INACTIVE       0x5e4u  /* u8, PS3 +0x45c (0x722ed2 = 0x314f78) */
+#define TR_CHARACTER_NO   0x5e0u  /* i32 suffix of the native NetCharacter-%d process name */
 #define TR_SEND_TIME      0x5f0u  /* float[2] by local index, PS3 +0x468 */
 #define TR_LATE_FIRST     0x5f9u  /* u8, PS3 +0x471 */
 #define TR_LATE_WAIT      0x5fau  /* u8, PS3 +0x472 */
@@ -13291,6 +13312,54 @@ static int sp_alive(unsigned char *t) {
     if (sp_handle(t + TR_BODY) && SP_I32(t, TR_SPAWN_TIME) >= SP_I32(t, TR_DEATH_TIME)) return 1;   /* 0x367660..0x3676b0 */
     return SP_U8(t, TR_DEFER) != 0;                                                                 /* 0x3676b4 */
 }
+
+/* Read-only Arena fade diagnostics. 0x746ab0 tests these three bytes of each
+ * active tracker and latches success in NGM+0x79b4. Keep the guest predicate intact. */
+static void arena_fade_diag(unsigned char *ngm, unsigned char *local, int started, int all_spawned,
+                           int force, int late) {
+    static int enabled = -1;
+    static unsigned last_flags = ~0u;
+    static uint64_t last_frame;
+    if (enabled == -1) {
+        const char *value = getenv("U3LATAM_ARENA_FADE_DIAG");
+        enabled = u3mp_diag_on() && value && !strcmp(value, "1");
+    }
+    if (!enabled || SP_I32(local, TR_INDEX) != 0 || net_game_type(net_game_entry()) != 0x11) return;
+    const unsigned flags = (unsigned)started | ((unsigned)all_spawned << 1) |
+                           ((unsigned)force << 2) | ((unsigned)late << 3);
+    if (flags == last_flags && (all_spawned || frames - last_frame < 120)) return;
+    last_flags = flags;
+    last_frame = frames;
+    printf("Comunidad Obesa: Arena fade frame=%" PRIu64 " started=%d all_spawned=%d force=%d late=%d latch=%u hold=%d\n",
+           (uint64_t)frames, started, all_spawned, force, late, SP_U8(ngm, 0x79b4u), SP_I32(ngm, NGM_FADE_HOLD));
+    for (unsigned i = 0; i < 10; ++i) {
+        unsigned char *tracker = ngm + NGM_TRACKERS + TR_SIZE * i;
+        if (!SP_U8(tracker, TR_ACTIVE)) continue;
+        printf("Comunidad Obesa: Arena tracker slot=%u net=%#x team=%d spawner=%d point=%#x spawned=%u inactive=%u "
+               "spawn_gate_77c=%u late_first=%u body=%u\n",
+               i, (unsigned)sp_net_id(tracker), SP_I32(tracker, TR_TEAM), SP_I32(tracker, TR_OUTFIT),
+               SP_U32(tracker, TR_POINT), SP_U8(tracker, TR_SPAWNED), SP_U8(tracker, TR_INACTIVE), SP_U8(tracker, 0x77cu),
+               SP_U8(tracker, TR_LATE_FIRST), sp_handle(tracker + TR_BODY) != NULL);
+    }
+    fflush(stdout);
+}
+static int arena4_has_wave_roster(const unsigned char *ngm) {
+    unsigned players = 0;
+    for (unsigned i = 0; i < 10; ++i) {
+        const unsigned char *tracker = ngm + NGM_TRACKERS + TR_SIZE * i;
+        if (!SP_U8(tracker, TR_ACTIVE) || SP_U8(tracker, TR_INACTIVE)) continue;
+        if (SP_I32(tracker, TR_TEAM) != 0 || SP_U8(tracker, TR_LATE_FIRST)) return 0;
+        ++players;
+    }
+    return players == 4;
+}
+
+static int arena4_extra_actor(const unsigned char *tracker) {
+    return arena4_enabled && net_game_type(net_game_entry()) == 0x11 &&
+           SP_U8(tracker, TR_ACTIVE) && SP_I32(tracker, TR_TEAM) == 0 &&
+           SP_I32(tracker, TR_OUTFIT) == 0 && SP_I32(tracker, TR_CHARACTER_NO) == 3;
+}
+
 /* PS3 0x99479c(HUD layers, bits): a layer bit and its listeners; 1.02 inline 0x5248ef..0x524945 (+4 -> +8, count
  * +0x28 -> +0x38, list +0x30 -> +0x40). */
 static void sp_pad_block(int32_t index, uint32_t bits) {
@@ -13986,7 +14055,10 @@ static uint8_t port_36e6dc(unsigned char *t, uint32_t point) {
     uint32_t outfit = 0;   /* 0x36f320..0x36f3d0 0x958eb4 = 0x789609..0x7899c8: the co-op / spoiler outfit */
     if (image[U3_NETGAME + NG_MP_ACTIVE]) {
         const int32_t o = SP_I32(t, TR_OUTFIT);
-        if (!(sp_coop_type() && SP_I32(t, TR_TEAM) == 1) && sp_coop_type())
+        if (arena4_extra_actor(t)) {
+            const U3StringId string_id = *(const U3StringId *)(image + U3_STRING_ID_PTR);
+            outfit = string_id(0, "NetCharacter-3", 1);
+        } else if (!(sp_coop_type() && SP_I32(t, TR_TEAM) == 1) && sp_coop_type())
             outfit = o == 1 ? 0x9ffcfd6cu : o == 0 ? 0x9ba01002u : o == 2 ? 0x75d3456fu : 0;     /* 'coop-drake / -chloe / -sullivan */
         else if (sp_coop_type() && SP_I32(t, TR_TEAM) == 1)
             outfit = o == 1 ? 0xebfc3b8fu : o == 0 ? 0xef3d2638u : o == 2 ? 0xe6bf1d56u : 0;     /* 'spoiler-0/1/2 */
@@ -14706,11 +14778,15 @@ static void port_372aac(unsigned char *t) {
         }
     }
 forced_fades:   /* J 0x3736c8..0x373754 */
-    if (SP_U8(ngm, NGM_FORCE_BLACK)) port_367850(t, 1.0f);                                          /* 0x3736cc..0x3736e0 */
-    if (sp_late() && !(sp_coop() && SP_I32(t, TR_TEAM) == 1) && net_game_type(net_game_entry()) != 10)   /* 0x3736e4..0x373724, 0x374024 */
-        port_367850(t, 1.0f);
-    if (!SP_U8(ngm, NGM_STARTED) || !SP_FN(U3BoolP, U3_ALL_SPAWNED)(ngm))                           /* 0x373728..0x373754 0x30570c */
-        port_367850(t, 1.0f);
+    (void)0;
+    const int force_black = SP_U8(ngm, NGM_FORCE_BLACK) != 0;
+    if (force_black) port_367850(t, 1.0f);                                                         /* 0x3736cc..0x3736e0 */
+    const int late_black = sp_late() && !(sp_coop() && SP_I32(t, TR_TEAM) == 1) && net_game_type(net_game_entry()) != 10;
+    if (late_black) port_367850(t, 1.0f);                                                          /* 0x3736e4..0x373724 */
+    const int started = SP_U8(ngm, NGM_STARTED) != 0;
+    const int all_spawned = started && SP_FN(U3BoolP, U3_ALL_SPAWNED)(ngm);
+    if (!all_spawned) port_367850(t, 1.0f);                                                        /* 0x373728..0x373754 */
+    arena_fade_diag(ngm, t, started, all_spawned, force_black, late_black);
     dn_frame(t, index);                                                                             /* DEBUT-NOIR (CHOIX) */
     /* K 0x373758..0x3737c4: the interface of the local player (PS3 0x1226c20, or 0x1228560 for index 1). CHOIX_DE_PORTAGE:
      * 1.02 has one MenuHost (0x17bd080, PS3 0x428a0 = 1.02 0x569ac0 updates only it): index 1 has none, its pages are
@@ -43061,8 +43137,58 @@ static void ABI arena4_join_team(U3Regs *r) {
     DPUTS("Comunidad Obesa: Arena late join stays on team 0 with shared spawner 0");
 }
 
+/* The native wave-start path 0x739070 collects three authored point SIDs at rbp-0x3c.
+ * Its tracker walk stops after ordinal 2, although AllSpawned examines all ten slots.
+ * Permit one more iteration for an intact four-player roster. Only the point lookup
+ * shares ordinal 0; keep the fourth tracker and its native spawn state independent. */
+static void ABI arena4_wave_continue(U3Regs *r) {
+    /* 0x739f3e reloads the untouched ordinal before incrementing it. */
+    if (r->rax == 2 && arena4_survival_active() && arena4_has_wave_roster(image + U3_NGM)) r->rax = 1;
+}
+
+static void ABI arena4_wave_point(U3Regs *r) {
+    if (r->rax != 3 || !arena4_survival_active()) return;
+    r->rax = 0;
+    DPUTS("Comunidad Obesa: wave start assigns the first authored spawn point to the fourth tracker");
+}
+
+static void ABI arena4_remote_actor(U3Regs *r) {
+    if (arena4_extra_actor((const unsigned char *)(uintptr_t)r->rax)) r->rax = 0;
+}
+
 static unsigned build_observe(unsigned char *p, void *handler, const unsigned char *replayed,
                               unsigned length, uintptr_t resume);
+static unsigned build_observe_mid(unsigned char *p, void *handler, const unsigned char *replayed,
+                                  unsigned length, uintptr_t resume);
+
+static unsigned arena4_build_remote_actor(unsigned char *p, uintptr_t resume) {
+    if (!arena4_requested) return 0;
+    static const unsigned char enter[] = {
+        0x48, 0x8b, 0x85, 0x00, 0xf4, 0xff, 0xff,       /* mov rax,[rbp-0xc00]: tracker */
+        0x48, 0x8d, 0xa4, 0x24, 0x78, 0xff, 0xff, 0xff  /* reserve red zone and align for build_observe */
+    };
+    unsigned char tail[] = {
+        0x48, 0x8d, 0xa4, 0x24, 0x88, 0x00, 0x00, 0x00, /* restore rsp */
+        0x48, 0x85, 0xc0, 0x75, 0x0e,                   /* test rax,rax; jnz original load */
+        0xff, 0x25, 0x00, 0x00, 0x00, 0x00,             /* jmp [rip+0] */
+        0, 0, 0, 0, 0, 0, 0, 0,                         /* native NetCharacter-%d name block */
+        0x8b, 0x80, 0x2c, 0x04, 0x00, 0x00              /* original mov eax,[rax+0x42c] */
+    };
+    const uint64_t unique_name = (uintptr_t)(image + 0x78b498);
+    memcpy(tail + 19, &unique_name, sizeof(unique_name));
+    memcpy(p, enter, sizeof(enter));
+    return sizeof(enter) + build_observe(p + sizeof(enter), (void *)arena4_remote_actor,
+                                        tail, sizeof(tail), resume);
+}
+
+static unsigned arena4_build_wave_continue(unsigned char *p, uintptr_t resume) {
+    if (!arena4_requested) return 0;
+    static const unsigned char load[] = {0x48, 0x8b, 0x85, 0x08, 0xfd, 0xff, 0xff}; /* mov rax,[rbp-0x2f8] */
+    static const unsigned char compare[] = {0x83, 0xf8, 0x01}; /* cmp eax,1 */
+    memcpy(p, load, sizeof(load));
+    return sizeof(load) + build_observe_mid(p + sizeof(load), (void *)arena4_wave_continue,
+                                            compare, sizeof(compare), resume);
+}
 
 static unsigned arena4_build_join_team(unsigned char *p, uintptr_t resume) {
     if (!arena4_requested) return 0;
@@ -43105,6 +43231,15 @@ static const U3Site sites[] = {
     {"Arena Survival late join team", 0x72ab81, 9,
      {0x41, 0xbf, 0x01, 0x00, 0x00, 0x00, 0x45, 0x31, 0xf6, 0x43, 0xc6, 0x84, 0x2c, 0xf7, 0x06, 0x00},
      U3_STUB, (void *)(uintptr_t)arena4_build_join_team},
+    {"Arena Survival wave point lookup", 0x739edd, 8,
+     {0x8b, 0x74, 0x85, 0xc4, 0x31, 0xd2, 0x31, 0xc9, 0x45, 0x31, 0xc0, 0x4c, 0x89, 0xe7, 0xe8, 0xd0},
+     U3_OBSERVE_MID, (void *)arena4_wave_point},
+    {"Arena Survival wave point loop", 0x739f2b, 10,
+     {0x48, 0x8b, 0x85, 0x08, 0xfd, 0xff, 0xff, 0x83, 0xf8, 0x01, 0x48, 0x8d, 0x15, 0x1c, 0xbd, 0x09},
+     U3_STUB, (void *)(uintptr_t)arena4_build_wave_continue},
+    {"Arena Survival distinct fourth remote actor name", 0x78d28e, 13,
+     {0x48, 0x8b, 0x85, 0x00, 0xf4, 0xff, 0xff, 0x8b, 0x80, 0x2c, 0x04, 0x00, 0x00, 0x83, 0xf8, 0x02},
+     U3_STUB, (void *)(uintptr_t)arena4_build_remote_actor},
     LB_SITES   /* LEADERBOARD: runtime_lb.c */
     {"Reticle query read every frame 0x92b7f0 (PS3 0x72a7d4, RETICULE-RELIRE)", 0x92b7f0, 6, {0x89, 0x58, 0x08, 0x89, 0x58, 0x0c, 0x4d, 0x89, 0xfd, 0x49, 0x63, 0x45, 0x30, 0x48, 0x69, 0xf8},
      U3_OBSERVE_MID, (void *)rq_on_oval},
@@ -44777,7 +44912,8 @@ void runtime_u3mp_install(unsigned char *base, uint64_t size) {
     }
     for (size_t i = 0; i < count; ++i) {
         const U3Site *s = &sites[i];
-        if (!arena4_requested && s->handler == (void *)arena4_initial_spawner) continue;
+        if (!arena4_requested &&
+            (s->handler == (void *)arena4_initial_spawner || s->handler == (void *)arena4_wave_point)) continue;
         if (!diag && s->handler && site_is_diag(s->handler)) { ++diag_left; continue; }   /* lot moteur 0.8.4 (A2): DIAG-SITES */
         if (s->offset + sizeof(s->expected) > size || memcmp(image + s->offset, s->expected, sizeof(s->expected))) {
             DPRINTF("U3MP: %s at image offset %#" PRIx64 ": original bytes differ, skipped\n", s->name, s->offset);
@@ -44807,7 +44943,10 @@ void runtime_u3mp_install(unsigned char *base, uint64_t size) {
         memset(image + s->offset + 5, 0x90, s->length - 5);
         if (s->handler == (void *)(uintptr_t)arena4_build_team_loop ||
             s->handler == (void *)arena4_initial_spawner ||
-            s->handler == (void *)(uintptr_t)arena4_build_join_team) ++arena4_sites_installed;
+            s->handler == (void *)(uintptr_t)arena4_build_join_team ||
+            s->handler == (void *)arena4_wave_point ||
+            s->handler == (void *)(uintptr_t)arena4_build_wave_continue ||
+            s->handler == (void *)(uintptr_t)arena4_build_remote_actor) ++arena4_sites_installed;
         DPRINTF("U3MP: %s %s at image offset %#" PRIx64 "\n",
                s->kind == U3_OBSERVE ? "observe" : s->kind == U3_OBSERVE_MID ? "observe (mid-function)" : s->kind == U3_FLAGTEST ? "flag test" : s->kind == U3_CALL ? "call" : s->kind == U3_STUB ? "stub" : "replace",
                s->name, s->offset);
@@ -44815,7 +44954,7 @@ void runtime_u3mp_install(unsigned char *base, uint64_t size) {
     }
     if (arena4_requested) {
         const size_t offset = U3_GAME_TYPE_MAX + sizeof(uint32_t) * 0x11u;
-        if (arena4_sites_installed == 3 && size >= offset + sizeof(uint32_t)) {
+        if (arena4_sites_installed == 6 && size >= offset + sizeof(uint32_t)) {
             uint32_t *cap = (uint32_t *)(image + offset);
             DWORD previous, ignored;
             if (*cap == 3 && VirtualProtect(cap, sizeof(*cap), PAGE_READWRITE, &previous)) {
@@ -44824,7 +44963,7 @@ void runtime_u3mp_install(unsigned char *base, uint64_t size) {
                 arena4_enabled = 1;
             }
         }
-        puts(arena4_enabled ? "Comunidad Obesa: experimental Arena Survival capacity 4 (AssignTeams ready)"
+        puts(arena4_enabled ? "Comunidad Obesa: experimental Arena Survival capacity 4 (teams and wave spawn ready)"
                             : "Comunidad Obesa: Arena Survival capacity patch refused");
     }
     bm_install(image, image_size);   /* BM (bitmask): after the hook table, before the stub page is closed */

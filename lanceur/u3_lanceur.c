@@ -543,6 +543,7 @@ static const char *LANGUES[] = {"Français", "English"}, *AFF[] = {"Fenêtre", "
 #define N_VOIX 10
 static const char *VOIX_CODE[N_VOIX] = {"french", "english", "german", "italian", "spanish", "dutch", "portuguese", "polish", "russian", "turkish"};
 static const char *VOIX_NOM[N_VOIX] = {"Français", "English", "Deutsch", "Italiano", "Español", "Nederlands", "Português", "Polski", "Russian", "Türkçe"};
+static const char *const VOIX_NOM_ES[N_VOIX] = {"Francés", "Inglés", "Alemán", "Italiano", "Español", "Neerlandés", "Portugués", "Polaco", "Ruso", "Turco"};
 static const int VOIX_PS4[N_VOIX] = {2, 1, 4, 5, 3, 6, 7, 16, 8, 19};
 static int voix = -1;                            /* le choix (ini voix=) ; voix_k() l'accorde a langue */
 /* la langue du jeu : francais si le lanceur est en francais (langue=0, aussi quand RecompLauncher l'ecrit), sinon le choix */
@@ -584,9 +585,12 @@ static int res_eff(void) { const int m = res_max(); return resol < m ? resol : m
 /* 15 nov. 2026 : le lanceur en anglais. tr() rend la traduction anglaise d'un texte du joueur quand langue = 1 (le meme
  * reglage que la langue du jeu), sinon le texte francais tel quel. Table : lanceur_en.h (anglais/appliquer.py). */
 #include "lanceur_en.h"
+#include "lanceur_es.h"
 static const char *tr(const char *fr) {
-    if (!langue) return fr;
-    for (size_t i = 0; i < sizeof TRAD / sizeof TRAD[0]; ++i) if (!strcmp(TRAD[i][0], fr)) return TRAD[i][1];
+    if (!community_ui && !langue) return fr;
+    const char *const (*table)[2] = community_ui ? TRAD_ES : TRAD;
+    const size_t count = community_ui ? sizeof TRAD_ES / sizeof TRAD_ES[0] : sizeof TRAD / sizeof TRAD[0];
+    for (size_t i = 0; i < count; ++i) if (!strcmp(table[i][0], fr)) return table[i][1];
     return fr;
 }
 static char ini_path[600];
@@ -4840,8 +4844,8 @@ static void dessiner_telechargement(Img *b) {
     char t[96];
     const int fd = (int)(f / 1e8), td = (int)(tot / 1e8 + 0.5);     /* en dixiemes de Go */
     if (att || (dl_quoi && dl_total <= 0)) t[0] = 0;
-    else if (dl_quoi) snprintf(t, sizeof t, langue ? "%d / %d MB" : "%d / %d Mo", (int)(f / 1e6), (int)(tot / 1e6 + 0.5));
-    else snprintf(t, sizeof t, langue ? "%d.%d / %d.%d GB" : "%d,%d / %d,%d Go", fd / 10, fd % 10, td / 10, td % 10);
+    else if (dl_quoi) snprintf(t, sizeof t, community_ui || langue ? "%d / %d MB" : "%d / %d Mo", (int)(f / 1e6), (int)(tot / 1e6 + 0.5));
+    else snprintf(t, sizeof t, community_ui ? "%d,%d / %d,%d GB" : langue ? "%d.%d / %d.%d GB" : "%d,%d / %d,%d Go", fd / 10, fd % 10, td / 10, td % 10);
     /* 15 nov. 2026 : le titre se rapetisse s'il toucherait la taille (textes anglais plus longs) */
     int tz = 18;
     while (tz > 14 && 12 + text_width(titre, tz) + 8 + (t[0] ? text_width(t, 16) : 0) + 12 > w) --tz;
@@ -4879,7 +4883,9 @@ static void valeur_option(int o, char *v, size_t n) {
         else if (maj_etat != ME_OK) snprintf(v, n, "%s", tr("À corriger"));
         else snprintf(v, n, "%s", tr("Trouvée"));   /* le nom du dossier chevauchait le libelle : il va dans l'aide au survol */
         break;
-    case O_LANGUE: snprintf(v, n, "%s", voix_k() >= 2 ? VOIX_NOM[voix_k()] : LANGUES[langue]); break;   /* VOIX-LANGUES */
+    case O_LANGUE:
+        snprintf(v, n, "%s", community_ui ? VOIX_NOM_ES[voix_k()] : voix_k() >= 2 ? VOIX_NOM[voix_k()] : LANGUES[langue]);
+        break;
     case O_AFF: snprintf(v, n, "%s", tr(AFF[plein])); break;
     case O_RESOL: snprintf(v, n, "%s", RES_NOM[res_eff()]); break;
     case O_FRIENDS: snprintf(v, n, "%s", tous_friends ? tr("Tous en ligne") : tr("Amis seulement")); break;
@@ -5422,8 +5428,9 @@ static void dessiner(Img *b, int sur) {
                 const double go = dl_total > 0 ? (double)dl_total / 1e9 : 3.0;
                 const int dix = (int)(go * 10 + 0.5);    /* en dixiemes de Go, arrondi */
                 rrect(b, x + 6, VIGN_Y + vh - 50, w - 12, 44, 8, 16, 6, 2, 0.80f);
-                snprintf(t, sizeof t, tr("les données multijoueur (%d,%d Go)."), dix / 10, dix % 10);
-                draw_text(b, x + 14, VIGN_Y + vh - 48, tr("1re fois : Jouer télécharge"), 20, 245, 240, 228);
+                if (community_ui) snprintf(t, sizeof t, "Revisá los datos o el idioma.");
+                else snprintf(t, sizeof t, tr("les données multijoueur (%d,%d Go)."), dix / 10, dix % 10);
+                draw_text(b, x + 14, VIGN_Y + vh - 48, community_ui ? "Faltan datos multijugador" : tr("1re fois : Jouer télécharge"), 20, 245, 240, 228);
                 draw_text(b, x + 14, VIGN_Y + vh - 28, t, 20, 245, 240, 228);
             } else draw_text(b, x + 12, VIGN_Y + vh - 36, tr("Multijoueur"), 26, 245, 240, 228);
         }
@@ -5515,7 +5522,9 @@ static void dessiner(Img *b, int sur) {
             }
         } else if (onglet == 1 && sur == 2) {  /* VOIX-LANGUES : la langue du jeu ; le pack de voix s'il manque */
             aide1 = tr("Langue du jeu et des voix des personnages.");
-            aide2 = voix_k() >= 2 && !donnees_ok ? tr("Ses voix (environ 400 Mo) arrivent au prochain Jouer.") : tr("Cliquez pour changer de langue.");
+            aide2 = voix_k() >= 2 && !donnees_ok
+                ? (community_ui ? "Falta el paquete de voces local." : tr("Ses voix (environ 400 Mo) arrivent au prochain Jouer."))
+                : tr("Cliquez pour changer de langue.");
         } else if (onglet == 1 && sur == 3) {  /* ENLIGNE : a quoi sert la ligne Onglet Friends */
             aide1 = tous_friends ? tr("Les joueurs en jeu sont aussi dans Friends :") : tr("Seuls vos amis du lanceur sont dans Friends.");
             aide2 = tous_friends ? tr("invitez-les sans les ajouter en ami.") : tr("Effet en quelques secondes, même en partie.");
@@ -5725,7 +5734,7 @@ static void jouer(int *fin, int *jouer_apres_dl) {
         if (!community_session[0]) { ecran = COMMUNITY_ACCOUNT_PAGE; return; }
         if (!donnees_pretes()) {
             SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_WARNING, "Comunidad Obesa",
-                "The selected language needs its local voice pack. Choose an installed language or use the installer again with a copy that has the pack.", NULL);
+                "Faltan los datos multijugador o las voces del idioma seleccionado. Elegí un idioma instalado o volvé a instalar usando una copia local que tenga esos datos.", NULL);
             return;
         }
         SetEnvironmentVariableA("U3_COMMUNITY_SESSION", community_session);
@@ -5778,7 +5787,9 @@ static void dg_ouvrir(int quoi) {
 }
 static void dg_fermer(void) {
     dg_copie = 0;
-    if (pseudo_valide(pseudo)) ecran = 0; else assistant_ouvrir();
+    if (community_ui) ecran = community_session[0] ? 0 : COMMUNITY_ACCOUNT_PAGE;
+    else if (pseudo_valide(pseudo)) ecran = 0;
+    else assistant_ouvrir();
 }
 /* Jouer (ou une inscription) : 1 si un probleme l'empeche, et l'ecran 5 le dit */
 static int dg_bloque(void) {
@@ -5858,8 +5869,9 @@ static int fermer_pendant_jeu(void) {
     if (!jeu_suivi || moteur_fait()) return 1;   /* AMIS-SRV : le jeu tient sa presence lui-meme, le lanceur peut se fermer */
     const SDL_MessageBoxButtonData b[2] = {{SDL_MESSAGEBOX_BUTTON_RETURNKEY_DEFAULT | SDL_MESSAGEBOX_BUTTON_ESCAPEKEY_DEFAULT, 0,
                                             tr("Garder ouvert")}, {0, 1, tr("Fermer quand même")}};
-    const SDL_MessageBoxData d = {SDL_MESSAGEBOX_INFORMATION, fenetre, "Uncharted Multiplayer",
-        tr("Le jeu tourne : gardez le lanceur ouvert, il se range dans la barre des tâches.\n\n"
+    const SDL_MessageBoxData d = {SDL_MESSAGEBOX_INFORMATION, fenetre, community_ui ? "Comunidad Obesa" : "Uncharted Multiplayer",
+        community_ui ? "El juego está abierto. Si dejás el launcher abierto, se va a minimizar y volverá a aparecer al cerrar el juego."
+        : tr("Le jeu tourne : gardez le lanceur ouvert, il se range dans la barre des tâches.\n\n"
         "C'est lui qui montre à vos amis que vous êtes en ligne, et qui vous montre les joueurs en ligne dans l'onglet "
         "Friends du jeu. Sans lui, votre onglet Friends ne se met plus à jour.\n\nIl revient tout seul quand le jeu se ferme."),
         2, b, NULL};
@@ -7538,13 +7550,16 @@ int main(int argc, char **argv) {
     for (int essai = 0; !charge; charge = charger(), ++essai) {
         if (argc == 3) return 1;                          /* --capture : pas de fenetre a ouvrir */
         if (!essai)
-            SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_INFORMATION, "Uncharted Multiplayer",
-                tr("Bienvenue dans Uncharted Multiplayer !\n\nPour commencer, indiquez le dossier de votre jeu PS4 Uncharted: "
+            SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_INFORMATION, community_ui ? "Comunidad Obesa" : "Uncharted Multiplayer",
+                community_ui ? "Elegí la carpeta de tu juego de PS4 (CUSA02320). Debe contener eboot.bin y sce_sys.\n\n"
+                "Si la actualización 1.02 está en otra carpeta, el launcher te va a pedir su ubicación."
+                : tr("Bienvenue dans Uncharted Multiplayer !\n\nPour commencer, indiquez le dossier de votre jeu PS4 Uncharted: "
                 "The Nathan Drake Collection (CUSA02320) : celui qui contient eboot.bin et sce_sys.\n\n"
                 "Ensuite, si le lanceur ne trouve pas la mise à jour 1.02 à côté du jeu, il vous demandera son dossier."), NULL);
         else                                              /* 12 nov. : dire pourquoi on redemande */
-            SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_WARNING, "Uncharted Multiplayer",
-                tr("Le jeu n'est pas dans ce dossier.\n\nChoisissez le dossier du jeu lui-même (souvent nommé CUSA02320) : "
+            SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_WARNING, community_ui ? "Comunidad Obesa" : "Uncharted Multiplayer",
+                community_ui ? "Elegí la carpeta CUSA02320 que contiene eboot.bin, sce_sys y u3data."
+                : tr("Le jeu n'est pas dans ce dossier.\n\nChoisissez le dossier du jeu lui-même (souvent nommé CUSA02320) : "
                 "celui qui contient eboot.bin, sce_sys et u3data."), NULL);
         if (!choisir_dossier(tr("Dossier du jeu (CUSA02320)"), jeu, sizeof jeu)) return 1;
         jeu_dans_sous_dossier();

@@ -474,6 +474,8 @@ static char jeu[512] = "";
 static char pseudo[64] = "", cmd[512] = "";      /* cmd vide : jouer.cmd a cote du lanceur */
 static int community_ui;
 static char community_user[17], community_session[44], community_password[97], community_error[128];
+static char community_host_input[16], community_host_error[96];
+#define COMMUNITY_HOST_EDIT 7
 static int community_focus, community_remember;
 static int community_arena4 = 1;
 static int community_arena5, community_adventure4;
@@ -1336,7 +1338,7 @@ static int imp_pret(void) { return imp_pseudo_ok(imp_ancien) && (imp_pc || imp_p
  * SANS-FLOU (28 nov. 2026), encore plus serrees et un peu plus haut (l'aide tient au-dessus de Retour).
  * IMAGES-JEU (1er dec. 2026) : la ligne Images/s retiree (elle se regle dans le jeu) ; Affichage revient a 4 lignes. */
 enum { O_PSEUDO, O_AMIS, O_DISCORD, O_DOSSIER, O_MAJ, O_LANGUE, O_AFF, O_MANETTE, O_RESOL, O_FRIENDS, O_THEME, O_FLOU, O_SECOURS,
-       O_ARENA5, O_ADVENTURE4 };
+       O_ARENA5, O_ADVENTURE4, O_SERVER_IP };
 #define N_ONGLETS 3
 #define EXPERIMENTS_TAB N_ONGLETS
 static const char *ONGLETS[N_ONGLETS + 1] = {"Joueur", "Jeu", "Affichage", "Pruebas"};
@@ -1351,11 +1353,12 @@ static const int ONGLET_O[N_ONGLETS + 1][5] = {
 static int option_count(int tab) { return community_ui && tab == 0 ? 2 : ONGLET_N[tab]; }
 static int option_id(int tab, int row) {
     if (community_ui && tab == 0) return row == 0 ? O_PSEUDO : O_THEME;
+    if (community_ui && tab == 1 && row == 3) return O_SERVER_IP;
     return ONGLET_O[tab][row];
 }
 static const char *OPT_NOM[] = {"Pseudo", "Amis", "Discord", "Dossier du jeu", "Mise à jour 1.02", "Langue", "Affichage", "Manette",
                                 "Résolution", "Onglet Friends", "Apparence", "Flou de profondeur", "Code de secours",
-                                "Arena para 5 jugadores", "Aventura Airport de 4"};
+                                "Arena para 5 jugadores", "Aventura Airport de 4", "IP del servidor"};
 #define ONG_Y (PY + 64)
 #define ONG_H 40
 #define OPT_Y (PY + (option_count(onglet) > 4 ? 116 : 126))   /* SANS-FLOU : 5 lignes, un peu plus haut */
@@ -4899,6 +4902,7 @@ static void valeur_option(int o, char *v, size_t n) {
     case O_FLOU: snprintf(v, n, "%s", flou ? tr("Oui") : tr("Non")); break;                       /* SANS-FLOU */
     case O_ARENA5: snprintf(v, n, "%s", community_arena5 ? "Sí" : "No"); break;
     case O_ADVENTURE4: snprintf(v, n, "%s", community_adventure4 ? "Sí" : "No"); break;
+    case O_SERVER_IP: snprintf(v, n, "%s", saisie == COMMUNITY_HOST_EDIT ? community_host_input : serveur); break;
     case O_SECOURS: snprintf(v, n, "%s", sec_dispo() ? tr("Afficher") : tr("Non inscrit")); break;   /* CODE-SECOURS : jamais le code ici */
     default: snprintf(v, n, "%s", manette ? tr("Détectée") : tr("Aucune")); break;
     }
@@ -5478,7 +5482,7 @@ static void dessiner(Img *b, int sur) {
             const int o = option_id(onglet,i);
             char v[96];
             valeur_option(o, v, sizeof v);
-            if (o == O_PSEUDO && saisie == 1)
+            if ((o == O_PSEUDO && saisie == 1) || (o == O_SERVER_IP && saisie == COMMUNITY_HOST_EDIT))
                 rcadre(b, x, OPT_Y + i * OPT_PAS, w, RH, 9, 255, 228, 180, 0.6f);
             ligne(b, x, OPT_Y + i * OPT_PAS, w, tr(OPT_NOM[o]), o == O_DISCORD ? NULL : v, sur == i);
             if (o == O_DISCORD) discord_valeur(b, x, OPT_Y + i * OPT_PAS, w, sur == i);
@@ -5498,6 +5502,10 @@ static void dessiner(Img *b, int sur) {
         } else if (onglet == EXPERIMENTS_TAB && sur == 1) {
             aide1 = "Los cuatro jugadores deben activarla.";
             aide2 = "Se aplica al volver a abrir el juego.";
+        } else if (community_ui && onglet == 1 && (sur == 3 || saisie == COMMUNITY_HOST_EDIT)) {
+            aide1 = community_host_error[0] ? community_host_error : "Ingresá la IPv4 de Hamachi del anfitrión.";
+            aide2 = saisie == COMMUNITY_HOST_EDIT ? "Enter guarda. Esc cancela." : "Volvé a iniciar sesión al cambiar de IP.";
+            erreur = community_host_error[0] != 0;
         } else if (onglet == 0 && community_ui) {
             aide1 = sur == 1 ? tr("Papier : les menus d'Uncharted 3.") : tr("Le pseudo est lié à votre profil (progression).");
             aide2 = sur == 1 ? tr("Bleu : les menus multijoueur du jeu.") : "";
@@ -5627,8 +5635,11 @@ static SDL_HitTestResult SDLCALL zone(SDL_Window *win, const SDL_Point *p, void 
 }
 static void serveur_test(void) {
 #ifdef _WIN32
-    WSADATA w; WSAStartup(0x202, &w);
+    WSADATA w;
+    en_ligne = 0;
+    if (WSAStartup(0x202, &w)) return;
     SOCKET s = socket(AF_INET, SOCK_STREAM, 0);
+    if (s == INVALID_SOCKET) { WSACleanup(); return; }
     u_long nb = 1; ioctlsocket(s, FIONBIO, &nb);
     struct sockaddr_in a; memset(&a, 0, sizeof a);
     a.sin_family = AF_INET; a.sin_port = htons((u_short)salon); inet_pton(AF_INET, serveur, &a.sin_addr);
@@ -5637,6 +5648,7 @@ static void serveur_test(void) {
     struct timeval t = {0, 700000};
     en_ligne = select(0, NULL, &f, NULL, &t) > 0;
     closesocket(s);
+    WSACleanup();
 #endif
 }
 /* deux jeux ouverts se disputent le port UDP 3233 : le second n'a plus de P2P et ne peut rejoindre personne */
@@ -6837,6 +6849,21 @@ static int community_credential(const char *value) {
         strspn(value, "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-") == 43;
 }
 
+static int community_host_valid(const char *host) {
+    IN_ADDR address;
+    return host && InetPtonA(AF_INET, host, &address) == 1 &&
+           (!strcmp(host, "127.0.0.1") || !strncmp(host, "25.", 3));
+}
+
+static void community_set_host(const char *host) {
+    char address[16];
+    snprintf(address, sizeof address, "%s", host);
+    snprintf(serveur, sizeof serveur, "%s", address);
+    snprintf(relais, sizeof relais, "%s:7305", address);
+    SetEnvironmentVariableA("U3_COMMUNITY_HOST", address);
+    SetEnvironmentVariableA("U3_COMMUNITY_SESSION", NULL);
+}
+
 static void community_credential_target(wchar_t target[80]) {
     wchar_t host[32];
     MultiByteToWideChar(CP_UTF8, 0, serveur, -1, host, 32);
@@ -6856,6 +6883,32 @@ static void community_load_password(void) {
     }
     if (entry->CredentialBlob) SecureZeroMemory(entry->CredentialBlob, entry->CredentialBlobSize);
     CredFree(entry);
+}
+
+static void community_commit_host(void) {
+    if (!community_host_valid(community_host_input)) {
+        snprintf(community_host_error, sizeof community_host_error, "Ingresá una IPv4 de Hamachi válida.");
+        return;
+    }
+    if (strcmp(serveur, community_host_input)) {
+        community_set_host(community_host_input);
+        SecureZeroMemory(community_session, sizeof community_session);
+        SecureZeroMemory(community_password, sizeof community_password);
+        community_user[0] = community_error[0] = pseudo[0] = 0;
+        community_focus = community_remember = 0;
+        community_load_password();
+        serveur_test();
+    }
+    community_host_error[0] = 0;
+    saisie_fin();
+}
+
+static void community_host_append(const char *text) {
+    size_t length = strlen(community_host_input);
+    for (; *text && length < sizeof community_host_input - 1; ++text)
+        if ((*text >= '0' && *text <= '9') || *text == '.') community_host_input[length++] = *text;
+    community_host_input[length] = 0;
+    community_host_error[0] = 0;
 }
 
 static void community_save_password(void) {
@@ -6991,10 +7044,20 @@ static void clic(int i, int *fin, int *jouer_apres_dl) {
         return;
     }
     if (ecran == 1) {
-        if (i == RETOUR) { saisie_fin(); ecran = 0; return; }
-        if (i >= ONGLET0 && i < ONGLET0 + option_tab_count()) { saisie_fin(); onglet = i - ONGLET0; return; }
+        if (i == RETOUR) { saisie_fin(); community_host_error[0] = 0; ecran = 0; return; }
+        if (i >= ONGLET0 && i < ONGLET0 + option_tab_count()) { saisie_fin(); community_host_error[0] = 0; onglet = i - ONGLET0; return; }
         if (i < 0 || i >= option_count(onglet)) return;
         const int o = option_id(onglet,i);
+        if (o == O_SERVER_IP) {
+            if (saisie == COMMUNITY_HOST_EDIT) community_commit_host();
+            else if (jeu_suivi || jeu_ouvert())
+                snprintf(community_host_error, sizeof community_host_error, "Cerrá el juego para cambiar de servidor.");
+            else {
+                community_host_input[0] = community_host_error[0] = 0;
+                saisie_debut(COMMUNITY_HOST_EDIT);
+            }
+            return;
+        }
         if (community_ui && (o == O_PSEUDO || o == O_DISCORD || o == O_SECOURS)) {
             ecran = COMMUNITY_ACCOUNT_PAGE;
             return;
@@ -7393,18 +7456,11 @@ int main(int argc, char **argv) {
         if (arena && (!strcmp(arena, "1") || !strcmp(arena, "0"))) community_arena4 = arena[0] == '1';
         const char *configured = direct ? serveur : getenv("U3_COMMUNITY_HOST");
         if (!configured) configured = "127.0.0.1";
-        IN_ADDR address;
-        if (InetPtonA(AF_INET, configured, &address) != 1 ||
-            (strcmp(configured, "127.0.0.1") && strncmp(configured, "25.", 3))) {
+        if (!community_host_valid(configured)) {
             if (!direct) return 2;
             configured = "127.0.0.1";
         }
-        char community_server[16];
-        snprintf(community_server, sizeof community_server, "%s", configured);
-        snprintf(serveur, sizeof serveur, "%s", community_server);
-        snprintf(relais, sizeof relais, "%s:7305", community_server);
-        SetEnvironmentVariableA("U3_COMMUNITY_HOST", community_server);
-        SetEnvironmentVariableA("U3_COMMUNITY_SESSION", NULL);
+        community_set_host(configured);
         if (direct) community_load_password();
         snprintf(moteur, sizeof moteur, "%smoteur", base);
         salon = 7303;
@@ -8333,6 +8389,11 @@ int main(int argc, char **argv) {
             }
             break;
         case SDL_EVENT_TEXT_INPUT:
+            if (saisie == COMMUNITY_HOST_EDIT) {
+                community_host_append(ev.text.text);
+                sale = 1;
+                break;
+            }
             if (community_ui && ecran == COMMUNITY_ACCOUNT_PAGE) {
                 if (community_focus) community_append(ev.text.text);
                 sale = 1;
@@ -8370,6 +8431,26 @@ int main(int argc, char **argv) {
             }
             break;
         case SDL_EVENT_KEY_DOWN:
+            if (saisie == COMMUNITY_HOST_EDIT) {
+                const SDL_Keycode key = ev.key.key;
+                const size_t n = strlen(community_host_input);
+                if (key == SDLK_ESCAPE) { community_host_error[0] = 0; saisie_fin(); }
+                else if ((key == SDLK_RETURN || key == SDLK_KP_ENTER) && !ev.key.repeat) community_commit_host();
+                else if (key == SDLK_BACKSPACE && n) {
+                    community_host_input[n - 1] = community_host_error[0] = 0;
+                } else if (key == SDLK_A && (ev.key.mod & SDL_KMOD_CTRL)) {
+                    community_host_input[0] = community_host_error[0] = 0;
+                } else if (key == SDLK_V && (ev.key.mod & SDL_KMOD_CTRL)) {
+                    char *text = SDL_GetClipboardText();
+                    if (community_host_valid(text)) {
+                        snprintf(community_host_input, sizeof community_host_input, "%s", text);
+                        community_host_error[0] = 0;
+                    } else snprintf(community_host_error, sizeof community_host_error, "Pegá solo la IPv4 del anfitrión.");
+                    SDL_free(text);
+                }
+                sale = 1;
+                break;
+            }
             if (community_ui && ecran == COMMUNITY_ACCOUNT_PAGE) {
                 const SDL_Keycode key = ev.key.key;
                 if (key == SDLK_ESCAPE) clic(CO_BACK, &fin, &jouer_apres_dl);

@@ -495,6 +495,8 @@ static int maj_controle = 1;                     /* 0 (ini maj_controle=0) : Jou
 static int dossier_controle = 1;                 /* LANCEUR-DIAG : 0 (ini dossier_controle=0) : un dossier temporaire n'est pas refuse (essais) */
 static char base_dir[600];                       /* le dossier du lanceur, fini par \ */
 static char community_footer[64] = "Comunidad Obesa";
+enum { CO_UPDATE_NONE, CO_UPDATE_CHECKING, CO_UPDATE_INSTALLING };
+static int community_update_view;
 static int saisie;                               /* saisie en cours : 1 le pseudo, 2 les amis */
 static char amis[17 * 256 + 64] = "";           /* pseudos des amis, separes par des virgules -> GOW3_U3MP_FRIENDS ; AMIS-100
                                                     (15 nov. 2026) : 100 amis de 16 caracteres, comme la liste de la PS3 (400
@@ -1419,6 +1421,7 @@ static int f_item_at(int x, int y);
 /* ce que la souris survole : une zone de l'ecran courant, ou -1 (le reste sert a deplacer la fenetre) */
 static int item_at(int x, int y) {
     if (x >= SW - 46 && x < SW - 10 && y >= 10 && y < 46) return FERMER;
+    if (community_update_view) return -1;
     const int x0 = PX + 16;
     if (community_ui && ecran == COMMUNITY_ACCOUNT_PAGE) {
         if (x < x0 || x >= x0 + 410) return -1;
@@ -5324,6 +5327,22 @@ static void dessiner(Img *b, int sur) {
     }
     if (sur == FERMER) rrect(b, SW - 46, 10, 36, 36, 8, 150, 118, 84, 0.84f);
     draw_text(b, SW - 36, 13, "X", 26, 240, 232, 214);
+    if (community_update_view) {
+        const int w = 420, h = 150, x = (SW - w) / 2, y = (SH - h) / 2;
+        const int installing = community_update_view == CO_UPDATE_INSTALLING;
+        const char *title = installing ? "Instalando actualización" : "Actualizando";
+        const char *detail = installing ? "El launcher se va a volver a abrir." : "Buscando la última versión en GitHub.";
+        papier(b, x, y, w, h);
+        draw_text(b, x + (w - text_width(title, 30)) / 2, y + 25, title, 30, 245, 228, 190);
+        draw_text(b, x + (w - text_width(detail, 19)) / 2, y + 68, detail, 19, 240, 220, 190);
+        const int bar_x = x + 44, bar_w = w - 88, bar_y = y + 108, segment = 78;
+        const int travel = bar_w - segment;
+        const int tick = (int)((SDL_GetTicks() / 6) % (2 * travel));
+        const int offset = tick <= travel ? tick : 2 * travel - tick;
+        rrect(b, bar_x, bar_y, bar_w, 10, 5, 60, 40, 24, 1.0f);
+        rrect(b, bar_x + (installing ? 0 : offset), bar_y, installing ? bar_w : segment, 10, 5, 222, 170, 100, 1.0f);
+        return;
+    }
     const int x = PX + 16;
     char t[160];
     if (community_ui && ecran == COMMUNITY_ACCOUNT_PAGE) {
@@ -7238,7 +7257,7 @@ static void community_read_version(void) {
         snprintf(community_footer, sizeof community_footer, "Comunidad Obesa v%.*s", (int)digits, version);
 }
 
-static int community_update_at_start(void) {
+static int community_update_at_start(SDL_Renderer *renderer, SDL_Texture *texture, Img *frame) {
     char python[700], script[700], command[1500];
     snprintf(python, sizeof python, "%smoteur\\python\\python.exe", base_dir);
     snprintf(script, sizeof script, "%scommunity_update.py", base_dir);
@@ -7249,17 +7268,51 @@ static int community_update_at_start(void) {
     snprintf(command, sizeof command, "\"%s\" -I -B \"%s\"", python, script);
     if (!CreateProcessA(python, command, NULL, NULL, FALSE, CREATE_NO_WINDOW, NULL, base_dir, &startup, &process))
         return 0;
-    DWORD status = 0;
-    if (WaitForSingleObject(process.hProcess, 8000) == WAIT_OBJECT_0)
-        GetExitCodeProcess(process.hProcess, &status);
     CloseHandle(process.hThread);
+    community_update_view = CO_UPDATE_CHECKING;
+    const Uint64 started = SDL_GetTicks();
+    int closing = 0, hover = -1;
+    DWORD status = 0, wait;
+    for (;;) {
+        dessiner(frame, hover);
+        SDL_UpdateTexture(texture, NULL, frame->p, frame->w * 4);
+        SDL_RenderClear(renderer);
+        SDL_RenderTexture(renderer, texture, NULL, NULL);
+        SDL_RenderPresent(renderer);
+        wait = WaitForSingleObject(process.hProcess, 0);
+        if (wait != WAIT_TIMEOUT || closing || SDL_GetTicks() - started >= 90000) break;
+        SDL_Event event;
+        if (SDL_WaitEventTimeout(&event, 33)) {
+            do {
+                SDL_ConvertEventToRenderCoordinates(renderer, &event);
+                if (event.type == SDL_EVENT_QUIT || event.type == SDL_EVENT_WINDOW_CLOSE_REQUESTED ||
+                    (event.type == SDL_EVENT_MOUSE_BUTTON_UP && event.button.button == SDL_BUTTON_LEFT &&
+                     item_at((int)event.button.x, (int)event.button.y) == FERMER)) closing = 1;
+                if (event.type == SDL_EVENT_MOUSE_MOTION)
+                    hover = item_at((int)event.motion.x, (int)event.motion.y);
+            } while (!closing && SDL_PollEvent(&event));
+        }
+    }
+    if (wait == WAIT_OBJECT_0) GetExitCodeProcess(process.hProcess, &status);
+    else if (wait == WAIT_TIMEOUT) {
+        TerminateProcess(process.hProcess, ERROR_CANCELLED);
+        WaitForSingleObject(process.hProcess, 1000);
+    }
     CloseHandle(process.hProcess);
+    community_update_view = CO_UPDATE_NONE;
+    if (closing) return 1;
     if (status != 42) return 0;
     snprintf(command, sizeof command, "\"%s\" -I -B \"%s\" --apply %lu", python, script, (unsigned long)GetCurrentProcessId());
     if (!CreateProcessA(python, command, NULL, NULL, FALSE, CREATE_NO_WINDOW, NULL, base_dir, &startup, &process))
         return 0;
     CloseHandle(process.hThread);
     CloseHandle(process.hProcess);
+    community_update_view = CO_UPDATE_INSTALLING;
+    dessiner(frame, -1);
+    SDL_UpdateTexture(texture, NULL, frame->p, frame->w * 4);
+    SDL_RenderClear(renderer);
+    SDL_RenderTexture(renderer, texture, NULL, NULL);
+    SDL_RenderPresent(renderer);
     return 1;
 }
 
@@ -7321,7 +7374,6 @@ int main(int argc, char **argv) {
         if (check) return 0;
         snprintf(cmd, sizeof cmd, "%scommunity-play.cmd", base);
     }
-    if (argc == 1 && community_ui && community_update_at_start()) return 0;
     if (community_ui) community_read_version();
     dossier_controler();                                    /* LANCEUR-DIAG : dossier temporaire, ou qui ne s'ecrit pas ? */
     if (argc == 2 && !strcmp(argv[1], "--jeu-ouvert")) return jeu_ouvert();
@@ -8036,6 +8088,10 @@ int main(int argc, char **argv) {
     SDL_Texture *tx = SDL_CreateTexture(r, SDL_PIXELFORMAT_RGBA32, SDL_TEXTUREACCESS_STREAMING, SW * Q, SH * Q);
     SDL_SetTextureScaleMode(tx, SDL_SCALEMODE_LINEAR);
     Img ecr = img_new(SW * Q, SH * Q);
+    if (argc == 1 && community_ui && community_update_at_start(r, tx, &ecr)) {
+        SDL_Quit();
+        return 0;
+    }
     if (argc == 3 && !strcmp(argv[1], "--mesure-fenetre")) {   /* essais : une image complete dans la vraie fenetre */
         FILE *f = fopen(argv[2], "w");
         if (!f) return 1;

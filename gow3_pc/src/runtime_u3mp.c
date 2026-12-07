@@ -1668,6 +1668,11 @@ static void pd_encrypt_block(const PdKeys *k, unsigned char *copy) {
 static struct { char host[128]; uint16_t port; } pd_config;   /* GOW3_U3MP_CDN, set at install, then read-only */
 /* Comunidad Obesa: only a local, pinned profile service receives the ephemeral session. */
 static char community_header[96];
+static int community_motd_visible;
+
+int runtime_u3mp_community_motd_visible(void) {
+    return __atomic_load_n(&community_motd_visible, __ATOMIC_RELAXED);
+}
 static int community_defaults, community_accepted;
 
 static PdKeys pd_keys;                                         /* idem */
@@ -17762,6 +17767,10 @@ static void ABI on_mp_frame_step(void *ngm) {
     mp_menu_scene_frame();                                                  /* PS3 0x3ffa0: 0x292b98 (its menu part) */
     pea_frame();                                                            /* PS3 0x292ed0: 0x3080d8 (PEAUX-ARMES) */
     ((U3NgmMpUpdate)(uintptr_t)(image + U3_NGM_MP_UPDATE))(ngm);            /* PS3 0x3ffac: 0x30674c */
+    if (community_header[0]) {
+        const int visible = sp_top_page(image + U3_MENUHOST) == SID_PAGE_MULTIPLAYER_MOTD;
+        __atomic_store_n(&community_motd_visible, visible, __ATOMIC_RELAXED);
+    }
     visbg_diag();                                                           /* VISBG guard's log (GOW3_U3MP_DIAG=1) */
     eg_report();                                                            /* EG: the Elimination banner's values, out of the HUD */
 }
@@ -38058,6 +38067,8 @@ static void srv_text_box(unsigned char *q, const char *format, size_t max, uint3
 /* SRV-M: PAGE_MULTIPLAYER_MOTD / MOTD2's DataSource (id 0x59 = PS3 0x5a), PS3 0x34b890 (REPLACE of 0x761bd0). */
 static void ABI srv_ds_motd(unsigned char *q) {
     if (community_header[0] && *(const uint32_t *)q == 1) {
+        if (sp_top_page(image + U3_MENUHOST) == SID_SRV_PAGE_MOTD)
+            __atomic_store_n(&community_motd_visible, 1, __ATOMIC_RELAXED);
         srv_text_answer(q, "comunidad obesa gordo prohibido benjas");
         return;
     }
@@ -39386,6 +39397,7 @@ static void srv_click(uint32_t evt) {
     if (evt == SID_SRV_MOTD_OK) {                                                  /* 0x2906b4 -> 0x291450 */
         ((U3MenuSound)(uintptr_t)(image + U3_MENU_SOUND))(0);                      /* 0x291450..0x291454 0x265074(0) */
         const uint8_t shown = ((U3ShowPage)(uintptr_t)(image + U3_SHOWPAGE))(image + U3_MENUHOST, SID_PAGE_MULTIPLAYER, 0, 0);
+        if (shown) __atomic_store_n(&community_motd_visible, 0, __ATOMIC_RELAXED);
         ((U3MenuSnapshot)(uintptr_t)(image + U3_MENU_SNAPSHOT))(image + U3_MENUHOST);   /* 0x29147c..0x291480 0x266f40 */
         DPRINTF("U3MP: SRV: BUTTON_MULTIPLAYER_MOTD_OK (PS3 0x291450): ShowPage(PAGE_MULTIPLAYER) %u\n", shown);
     } else if (evt == SID_SRV_LB_TOURNAMENT) {                                     /* 0x290340 -> 0x2910f4 */
@@ -45133,6 +45145,7 @@ int runtime_u3mp_social_met(char names[][U3SOCIAL_NAME], int max) {
 }
 #else
 void runtime_u3mp_install(unsigned char *base, uint64_t size) { (void)base; (void)size; }
+int runtime_u3mp_community_motd_visible(void) { return 0; }
 #include "runtime_u3mp_social.h"
 int runtime_u3mp_social_on(void) { return 0; }
 const char *runtime_u3mp_social_name(void) { return ""; }

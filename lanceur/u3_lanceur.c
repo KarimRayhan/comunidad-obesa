@@ -477,7 +477,11 @@ static char community_user[17], community_session[44], community_password[97], c
 static int community_focus, community_remember;
 static int community_arena4 = 1;
 enum { COMMUNITY_ACCOUNT_PAGE = 9, CO_USER = 201, CO_PASSWORD, CO_LOGIN, CO_CREATE, CO_ARENA, CO_REMEMBER, CO_BACK };
-enum { CO_REMEMBER_Y = 317, CO_ACTION_Y = 368, CO_OPTIONS_Y = 421 };
+enum {
+    CO_COLUMN_W = 200, CO_COLUMN_GAP = 10, CO_FORM_W = 2 * CO_COLUMN_W + CO_COLUMN_GAP,
+    CO_REMEMBER_Y = 313, CO_REMEMBER_H = 32,
+    CO_ACTION_Y = 356, CO_OPTIONS_Y = 406, CO_BUTTON_H = 40
+};
 static char serveur[64] = "89.168.33.77";
 static char http_donnees[96] = "";               /* hote:port des donnees ; vide : serveur, port 80 */
 static int salon = 7303;                         /* port du salon : 7303 les PC (sortie), 6303 les PS3 */
@@ -1424,17 +1428,17 @@ static int item_at(int x, int y) {
     if (community_update_view) return -1;
     const int x0 = PX + 16;
     if (community_ui && ecran == COMMUNITY_ACCOUNT_PAGE) {
-        if (x < x0 || x >= x0 + 410) return -1;
+        const int local_x = x - x0;
+        if (local_x < 0 || local_x >= CO_FORM_W) return -1;
         if (y >= 198 && y < 238) return CO_USER;
         if (y >= 266 && y < 306) return CO_PASSWORD;
-        if (y >= CO_REMEMBER_Y && y < CO_REMEMBER_Y + 34 && x < x0 + 145) return CO_REMEMBER;
-        if (y >= CO_ACTION_Y && y < CO_ACTION_Y + 41) {
-            if (x < x0 + 196) return CO_LOGIN;
-            if (x >= x0 + 210) return CO_CREATE;
+        if (y >= CO_REMEMBER_Y && y < CO_REMEMBER_Y + CO_REMEMBER_H && local_x < CO_COLUMN_W) return CO_REMEMBER;
+        if (local_x >= CO_COLUMN_W && local_x < CO_COLUMN_W + CO_COLUMN_GAP) return -1;
+        if (y >= CO_ACTION_Y && y < CO_ACTION_Y + CO_BUTTON_H) {
+            return local_x < CO_COLUMN_W ? CO_LOGIN : CO_CREATE;
         }
-        if (y >= CO_OPTIONS_Y && y < CO_OPTIONS_Y + 34) {
-            if (x < x0 + 158) return CO_ARENA;
-            if (x >= x0 + 320) return CO_BACK;
+        if (y >= CO_OPTIONS_Y && y < CO_OPTIONS_Y + CO_BUTTON_H) {
+            return local_x < CO_COLUMN_W ? CO_BACK : CO_ARENA;
         }
         return -1;
     }
@@ -5348,7 +5352,7 @@ static void dessiner(Img *b, int sur) {
     if (community_ui && ecran == COMMUNITY_ACCOUNT_PAGE) {
         static const char *const labels[] = {"Usuario", "Contraseña"};
         const char *const values[] = {community_user, community_password};
-        papier(b, PX, PY, 442, PH);
+        papier(b, PX, PY, CO_FORM_W + 32, PH);
         draw_text(b, x, PY + 13, "Comunidad Obesa", 32, 245, 228, 190);
         for (int field = 0; field < 2; ++field) {
             const int top = 172 + field * 68;
@@ -5357,15 +5361,25 @@ static void dessiner(Img *b, int sur) {
             memset(masked, '*', n);
             masked[n] = 0;
             draw_text(b, x, top, labels[field], 20, 240, 220, 190);
-            bouton(b, x, top + 26, 410, 40, field ? masked : values[field],
+            bouton(b, x, top + 26, CO_FORM_W, 40, field ? masked : values[field],
                    sur == CO_USER + field || community_focus == CO_USER + field, 0, 1);
         }
-        bouton(b, x, CO_REMEMBER_Y, 145, 34, community_remember ? "Recordar: Sí" : "Recordar: No", sur == CO_REMEMBER, 0, 1);
-        bouton(b, x, CO_ACTION_Y, 196, 41, "Iniciar sesión", sur == CO_LOGIN, 1, 1);
-        bouton(b, x + 210, CO_ACTION_Y, 200, 41, "Crear cuenta", sur == CO_CREATE, 0, 1);
-        bouton(b, x, CO_OPTIONS_Y, 158, 34, community_arena4 ? "Arena 4: Sí" : "Arena 4: No", sur == CO_ARENA, 0, 1);
-        bouton(b, x + 320, CO_OPTIONS_Y, 90, 34, "Volver", sur == CO_BACK, 0, 1);
-        texte_ajuste(b, x, 467, 410, community_error, 17, 12, 255, 205, 156);
+        if (sur == CO_REMEMBER)
+            rrect(b, x, CO_REMEMBER_Y, CO_COLUMN_W, CO_REMEMBER_H, 8, 150, 118, 84, 0.55f);
+        const int box_x = x + 11, box_y = CO_REMEMBER_Y + 7;
+        rrect(b, box_x, box_y, 18, 18, 4, 48, 31, 18, 0.95f);
+        rcadre(b, box_x, box_y, 18, 18, 4, 255, 228, 180, 0.60f);
+        if (community_remember) {
+            trait(b, box_x + 4, box_y + 9, box_x + 8, box_y + 13, 2, 255, 223, 160, 1.0f);
+            trait(b, box_x + 8, box_y + 13, box_x + 14, box_y + 5, 2, 255, 223, 160, 1.0f);
+        }
+        draw_text(b, x + 39, CO_REMEMBER_Y + 3, "Recordar contraseña", 19, 245, 228, 190);
+        const int right = x + CO_COLUMN_W + CO_COLUMN_GAP;
+        bouton(b, x, CO_ACTION_Y, CO_COLUMN_W, CO_BUTTON_H, "Iniciar sesión", sur == CO_LOGIN, 1, 1);
+        bouton(b, right, CO_ACTION_Y, CO_COLUMN_W, CO_BUTTON_H, "Crear cuenta", sur == CO_CREATE, 0, 1);
+        bouton(b, x, CO_OPTIONS_Y, CO_COLUMN_W, CO_BUTTON_H, "Volver", sur == CO_BACK, 0, 1);
+        bouton(b, right, CO_OPTIONS_Y, CO_COLUMN_W, CO_BUTTON_H, community_arena4 ? "Arena 4: Sí" : "Arena 4: No", sur == CO_ARENA, 0, 1);
+        texte_ajuste(b, x, 459, CO_FORM_W, community_error, 17, 12, 255, 205, 156);
     } else if (ecran == 0) {
         papier(b, PX, PY, PW, PH);
         const int w = PW - 32;

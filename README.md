@@ -4,13 +4,23 @@ Launcher y servidor comunitario para Uncharted Multiplayer PC. Este repositorio 
 
 ## Actualizaciones
 
+Para usar la entrega en Windows, abrí `../Cliente/ComunidadObesa-Red.exe`. Si ya tenés Comunidad Obesa, elegí esa instalación. Si es tu primera vez, seleccioná tu cliente de Uncharted Multiplayer PC y tu copia del juego CUSA02320. El mismo acceso abre el launcher habitual en los siguientes arranques.
+
+Para una instalación existente basta con reabrir su `ComunidadObesa-Red.exe`. La v5 firmada está publicada en el canal de GitHub. Se comprobó la descarga y aplicación de v4 a v5 en una instalación simulada, junto con la conservación de un perfil de prueba.
+
+Desde v6, el pie de la ventana muestra la versión aplicada. Una instalación nueva importa los datos y dependencias desde una copia local compatible, conserva las fechas de cache y usa el launcher de Comunidad Obesa. El servidor privado todavía no distribuye los paquetes base, Net18, las fichas ni el texto de red con contenido real. GitHub Releases distribuye el launcher y el runtime, y el juego base CUSA02320 1.02 sigue siendo un requisito local.
+
+Arena Survival admite cuatro jugadores por defecto desde v11. En partida se verificaron el inicio con los cuatro cuerpos y el ajuste que evita el cruce de posiciones tras recibir daño o reaparecer.
+
 El launcher de Comunidad Obesa consulta GitHub Releases al abrir. Verifica la firma RSA del manifiesto con la clave pública instalada y verifica el tamaño y SHA-256 del ZIP antes de reemplazar sus archivos. Si ya estás al día o GitHub no responde, el launcher abre normalmente. Se conservan los datos de cuenta y la configuración del cliente. Si una descarga tarda más que la espera inicial, se puede aplicar la próxima vez que abras el launcher.
 
 Descargá [ComunidadObesa-Red.exe](https://github.com/KarimRayhan/comunidad-obesa/releases/download/v1-instalador/ComunidadObesa-Red.exe). Si detecta `Cliente-Comunidad`, abre el launcher y consulta las actualizaciones. Si todavía faltan carpetas, muestra una ventana para elegir el cliente, el juego de PS4 y dónde instalar. Después abre el launcher automáticamente. La instalación conserva la ubicación elegida y deja configurado el servidor de Hamachi de Comunidad Obesa.
 
 ## Compilación
 
-En Comunidad Obesa, la opción Arena 4 queda activada por defecto desde v2 y conserva la elección del jugador. La v3 permite que `AssignTeams` incluya a los cuatro participantes. La v4 permite que el cuarto comparta un punto de aparición válido y que conserve el equipo cooperativo al entrar tarde. Para probarlo, creá una sala nueva de Co-op Arena Survival con cuatro clientes actualizados. El parche de cuatro plazas es experimental.
+Cuando esté disponible un certificado Authenticode de confianza, usá `lanceur/Firmar-Ejecutables.ps1` para firmar el launcher instalado y el runtime antes de generar `community-update.zip`. Luego generá y firmá el manifiesto del autoactualizador con el procedimiento habitual. Firmá el ejecutable del instalador después de compilarlo y antes de publicarlo. Así queda incluida en el manifiesto la huella de los binarios firmados.
+
+Para jugar con cuatro, creá una sala de Co-op Arena Survival y usá la misma versión de Comunidad Obesa en todos los clientes. El límite de Co-op Adventure se conserva. En el laboratorio, `U3LATAM_ARENA4=0` permite hacer pruebas con el límite de tres.
 
 1. Descargá el archivo de código fuente de la versión enlazada arriba. Copiá encima `gow3_pc/` y los archivos del launcher de `lanceur/` de este repositorio.
 2. En MSYS2 CLANG64, seguí `gow3_pc/packaging/windows/README.md` y ejecutá `bash gow3_pc/build.sh`. El runtime de esa compilación se empaqueta como `moteur/gow3_pc/out/community-runtime/Uncharted.exe`.

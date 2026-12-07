@@ -476,7 +476,7 @@ static int community_ui;
 static char community_user[17], community_session[44], community_password[97], community_error[128];
 static int community_focus, community_remember;
 static int community_arena4 = 1;
-enum { COMMUNITY_ACCOUNT_PAGE = 9, CO_USER = 201, CO_PASSWORD, CO_LOGIN, CO_CREATE, CO_ARENA, CO_REMEMBER, CO_BACK };
+enum { COMMUNITY_ACCOUNT_PAGE = 9, CO_USER = 201, CO_PASSWORD, CO_LOGIN, CO_CREATE, CO_REMEMBER, CO_BACK };
 enum {
     CO_COLUMN_W = 200, CO_COLUMN_GAP = 10, CO_FORM_W = 2 * CO_COLUMN_W + CO_COLUMN_GAP,
     CO_REMEMBER_Y = 313, CO_REMEMBER_H = 32,
@@ -617,7 +617,6 @@ static void ini_lire(void) {
         else if (!strcmp(l, "pseudo")) snprintf(pseudo, sizeof pseudo, "%s", v);
         else if (!strcmp(l, "lancer")) snprintf(cmd, sizeof cmd, "%s", v);
         else if (!strcmp(l, "serveur")) snprintf(serveur, sizeof serveur, "%s", v);
-        else if (!strcmp(l, "community_arena4") && (!strcmp(v, "0") || !strcmp(v, "1"))) community_arena4 = v[0] == '1';
         else if (!strcmp(l, "langue")) langue = atoi(v) & 1;
         else if (!strcmp(l, "voix")) { for (int i = 0; i < N_VOIX; ++i) if (!strcmp(v, VOIX_CODE[i])) voix = i; }   /* VOIX-LANGUES */
         else if (!strcmp(l, "images")) snprintf(ini_images, sizeof ini_images, "%s", v);       /* IMAGES-JEU : gardees, pas utilisees */
@@ -752,7 +751,6 @@ static void ini_ecrire(void) {
     if (dossier_pb == DG_FIGE) dossier_pb = DG_AUCUN;
     amis_propre();
     fprintf(f, "jeu=%s\npseudo=%s\nlancer=%s\nserveur=%s\nlangue=%d\n", jeu, pseudo, cmd, serveur, langue);
-    fprintf(f, "community_arena4=%d\n", community_arena4);
     if (ini_images[0]) fprintf(f, "images=%s\n", ini_images);        /* IMAGES-JEU : l'ancienne ligne, a sa place, telle quelle */
     fprintf(f, "plein=%d\nrelais=%s\nmoteur=%s\nreglages=%d\nsalon=%d\namis=%s\ncle=%s\ninscrit=%d\ndiscord=%s\n",
             plein, relais, moteur, reglages, salon, amis, cle, inscrit, discord_nom);
@@ -1441,9 +1439,7 @@ static int item_at(int x, int y) {
         if (y >= CO_ACTION_Y && y < CO_ACTION_Y + CO_BUTTON_H) {
             return local_x < CO_COLUMN_W ? CO_LOGIN : CO_CREATE;
         }
-        if (y >= CO_OPTIONS_Y && y < CO_OPTIONS_Y + CO_BUTTON_H) {
-            return local_x < CO_COLUMN_W ? CO_BACK : CO_ARENA;
-        }
+        if (y >= CO_OPTIONS_Y && y < CO_OPTIONS_Y + CO_BUTTON_H && local_x < CO_COLUMN_W) return CO_BACK;
         return -1;
     }
     if (ecran == 0) {
@@ -5384,7 +5380,6 @@ static void dessiner(Img *b, int sur) {
         bouton(b, x, CO_ACTION_Y, CO_COLUMN_W, CO_BUTTON_H, "Iniciar sesión", sur == CO_LOGIN, 1, 1);
         bouton(b, right, CO_ACTION_Y, CO_COLUMN_W, CO_BUTTON_H, "Crear cuenta", sur == CO_CREATE, 0, 1);
         bouton(b, x, CO_OPTIONS_Y, CO_COLUMN_W, CO_BUTTON_H, "Volver", sur == CO_BACK, 0, 1);
-        bouton(b, right, CO_OPTIONS_Y, CO_COLUMN_W, CO_BUTTON_H, community_arena4 ? "Arena 4: Sí" : "Arena 4: No", sur == CO_ARENA, 0, 1);
         texte_ajuste(b, x, 459, CO_FORM_W, community_error, 17, 12, 255, 205, 156);
     } else if (ecran == 0) {
         papier(b, PX, PY, PW, PH);
@@ -6921,7 +6916,6 @@ static void clic(int i, int *fin, int *jouer_apres_dl) {
             SDL_StartTextInput(fenetre);
             break;
         case CO_LOGIN: case CO_CREATE: community_submit(i == CO_CREATE); break;
-        case CO_ARENA: community_arena4 ^= 1; ini_ecrire(); break;
         case CO_REMEMBER: community_remember ^= 1; break;
         case CO_BACK:
             SDL_StopTextInput(fenetre);

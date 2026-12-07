@@ -476,6 +476,7 @@ static int community_ui;
 static char community_user[17], community_session[44], community_password[97], community_error[128];
 static int community_focus, community_remember;
 static int community_arena4 = 1;
+static int community_arena5, community_enemy_boost;
 enum { COMMUNITY_ACCOUNT_PAGE = 9, CO_USER = 201, CO_PASSWORD, CO_LOGIN, CO_CREATE, CO_REMEMBER, CO_BACK };
 enum {
     CO_COLUMN_W = 200, CO_COLUMN_GAP = 10, CO_FORM_W = 2 * CO_COLUMN_W + CO_COLUMN_GAP,
@@ -618,6 +619,8 @@ static void ini_lire(void) {
         else if (!strcmp(l, "lancer")) snprintf(cmd, sizeof cmd, "%s", v);
         else if (!strcmp(l, "serveur")) snprintf(serveur, sizeof serveur, "%s", v);
         else if (!strcmp(l, "langue")) langue = atoi(v) & 1;
+        else if (!strcmp(l, "arena5")) community_arena5 = !strcmp(v, "1");
+        else if (!strcmp(l, "arena_enemy_boost")) community_enemy_boost = !strcmp(v, "1");
         else if (!strcmp(l, "voix")) { for (int i = 0; i < N_VOIX; ++i) if (!strcmp(v, VOIX_CODE[i])) voix = i; }   /* VOIX-LANGUES */
         else if (!strcmp(l, "images")) snprintf(ini_images, sizeof ini_images, "%s", v);       /* IMAGES-JEU : gardees, pas utilisees */
         else if (!strcmp(l, "images_s")) snprintf(ini_images_s, sizeof ini_images_s, "%s", v);
@@ -751,6 +754,7 @@ static void ini_ecrire(void) {
     if (dossier_pb == DG_FIGE) dossier_pb = DG_AUCUN;
     amis_propre();
     fprintf(f, "jeu=%s\npseudo=%s\nlancer=%s\nserveur=%s\nlangue=%d\n", jeu, pseudo, cmd, serveur, langue);
+    if (community_ui) fprintf(f, "arena5=%d\narena_enemy_boost=%d\n", community_arena5, community_enemy_boost);
     if (ini_images[0]) fprintf(f, "images=%s\n", ini_images);        /* IMAGES-JEU : l'ancienne ligne, a sa place, telle quelle */
     fprintf(f, "plein=%d\nrelais=%s\nmoteur=%s\nreglages=%d\nsalon=%d\namis=%s\ncle=%s\ninscrit=%d\ndiscord=%s\n",
             plein, relais, moteur, reglages, salon, amis, cle, inscrit, discord_nom);
@@ -1331,20 +1335,27 @@ static int imp_pret(void) { return imp_pseudo_ok(imp_ancien) && (imp_pc || imp_p
 /* Reglages : 3 onglets de 3 lignes ; Affichage en a 4 depuis RESOL (17 nov. 2026), un peu plus serrees, puis 5 depuis
  * SANS-FLOU (28 nov. 2026), encore plus serrees et un peu plus haut (l'aide tient au-dessus de Retour).
  * IMAGES-JEU (1er dec. 2026) : la ligne Images/s retiree (elle se regle dans le jeu) ; Affichage revient a 4 lignes. */
-enum { O_PSEUDO, O_AMIS, O_DISCORD, O_DOSSIER, O_MAJ, O_LANGUE, O_AFF, O_MANETTE, O_RESOL, O_FRIENDS, O_THEME, O_FLOU, O_SECOURS };
+enum { O_PSEUDO, O_AMIS, O_DISCORD, O_DOSSIER, O_MAJ, O_LANGUE, O_AFF, O_MANETTE, O_RESOL, O_FRIENDS, O_THEME, O_FLOU, O_SECOURS,
+       O_ARENA5, O_ENEMY_BOOST };
 #define N_ONGLETS 3
-static const char *ONGLETS[N_ONGLETS] = {"Joueur", "Jeu", "Affichage"};
+#define EXPERIMENTS_TAB N_ONGLETS
+static const char *ONGLETS[N_ONGLETS + 1] = {"Joueur", "Jeu", "Affichage", "Pruebas"};
+static int option_tab_count(void) { return N_ONGLETS + (community_ui != 0); }
 /* ENLIGNE (17 nov. 2026) : 4e ligne de l'onglet Jeu (l'onglet Joueur a deja 3 lignes d'aide sur Amis : une 4e ligne y
  * chevaucherait Retour). CODE-SECOURS (30 nov. 2026) : l'onglet Joueur a 4 lignes aussi (son aide n'en a plus que 2). */
-static const int ONGLET_N[N_ONGLETS] = {4, 4, 4};
-static const int ONGLET_O[N_ONGLETS][5] = {{O_PSEUDO, O_DISCORD, O_THEME, O_SECOURS}, {O_DOSSIER, O_MAJ, O_LANGUE, O_FRIENDS}, {O_AFF, O_MANETTE, O_RESOL, O_FLOU}};
+static const int ONGLET_N[N_ONGLETS + 1] = {4, 4, 4, 2};
+static const int ONGLET_O[N_ONGLETS + 1][5] = {
+    {O_PSEUDO, O_DISCORD, O_THEME, O_SECOURS}, {O_DOSSIER, O_MAJ, O_LANGUE, O_FRIENDS},
+    {O_AFF, O_MANETTE, O_RESOL, O_FLOU}, {O_ARENA5, O_ENEMY_BOOST}
+};
 static int option_count(int tab) { return community_ui && tab == 0 ? 2 : ONGLET_N[tab]; }
 static int option_id(int tab, int row) {
     if (community_ui && tab == 0) return row == 0 ? O_PSEUDO : O_THEME;
     return ONGLET_O[tab][row];
 }
 static const char *OPT_NOM[] = {"Pseudo", "Amis", "Discord", "Dossier du jeu", "Mise à jour 1.02", "Langue", "Affichage", "Manette",
-                                "Résolution", "Onglet Friends", "Apparence", "Flou de profondeur", "Code de secours"};
+                                "Résolution", "Onglet Friends", "Apparence", "Flou de profondeur", "Code de secours",
+                                "Arena para 5 jugadores", "Límite de enemigos x2"};
 #define ONG_Y (PY + 64)
 #define ONG_H 40
 #define OPT_Y (PY + (option_count(onglet) > 4 ? 116 : 126))   /* SANS-FLOU : 5 lignes, un peu plus haut */
@@ -1455,7 +1466,7 @@ static int item_at(int x, int y) {
     if (ecran == 1) {
         const int w = OPT_W - 32;
         if (x < x0 || x >= x0 + w) return -1;
-        if (y >= ONG_Y && y < ONG_Y + ONG_H) return ONGLET0 + (x - x0) * N_ONGLETS / w;
+        if (y >= ONG_Y && y < ONG_Y + ONG_H) return ONGLET0 + (x - x0) * option_tab_count() / w;
         for (int i = 0; i < option_count(onglet); ++i)
             if (y >= OPT_Y + i * OPT_PAS && y < OPT_Y + i * OPT_PAS + RH) return opt_cliquable(option_id(onglet,i)) ? i : -1;
         if (y >= RETOUR_Y && y < RETOUR_Y + RH) return RETOUR;
@@ -4886,6 +4897,8 @@ static void valeur_option(int o, char *v, size_t n) {
     case O_RESOL: snprintf(v, n, "%s", RES_NOM[res_eff()]); break;
     case O_FRIENDS: snprintf(v, n, "%s", tous_friends ? tr("Tous en ligne") : tr("Amis seulement")); break;
     case O_FLOU: snprintf(v, n, "%s", flou ? tr("Oui") : tr("Non")); break;                       /* SANS-FLOU */
+    case O_ARENA5: snprintf(v, n, "%s", community_arena5 ? "Sí" : "No"); break;
+    case O_ENEMY_BOOST: snprintf(v, n, "%s", community_enemy_boost ? "Sí" : "No"); break;
     case O_SECOURS: snprintf(v, n, "%s", sec_dispo() ? tr("Afficher") : tr("Non inscrit")); break;   /* CODE-SECOURS : jamais le code ici */
     default: snprintf(v, n, "%s", manette ? tr("Détectée") : tr("Aucune")); break;
     }
@@ -5450,15 +5463,16 @@ static void dessiner(Img *b, int sur) {
     } else if (ecran == 1) {
         papier(b, PX, PY, OPT_W, PH);
         const int w = OPT_W - 32;
-        draw_text(b, x + 8, PY + 14, tr("Réglages"), 34, 245, 228, 190);
-        const int tw = w / N_ONGLETS;
+        texte_ajuste(b, x + 8, PY + 14, w - 16,
+                    onglet == EXPERIMENTS_TAB ? "Funciones experimentales" : tr("Réglages"), 34, 22, 245, 228, 190);
+        const int tabs = option_tab_count(), tw = w / tabs, tab_font = community_ui ? 21 : 24;
         rrect(b, x, ONG_Y, w, ONG_H, 10, 24, 10, 3, 0.80f);
-        for (int k = 0; k < N_ONGLETS; ++k) {
+        for (int k = 0; k < tabs; ++k) {
             const int on = k == onglet, sv = sur == ONGLET0 + k;
             if (on) rrect(b, x + k * tw + 3, ONG_Y + 3, tw - 6, ONG_H - 6, 8, 162, 124, 82, 0.95f);
             else if (sv) rrect(b, x + k * tw + 3, ONG_Y + 3, tw - 6, ONG_H - 6, 8, 110, 80, 52, 0.70f);
-            const int lw2 = text_width(tr(ONGLETS[k]), 24);
-            draw_text(b, x + k * tw + (tw - lw2) / 2, ONG_Y + 4, tr(ONGLETS[k]), 24, on ? 255 : 220, on ? 240 : 204, on ? 214 : 170);
+            const int lw2 = text_width(tr(ONGLETS[k]), tab_font);
+            draw_text(b, x + k * tw + (tw - lw2) / 2, ONG_Y + 6, tr(ONGLETS[k]), tab_font, on ? 255 : 220, on ? 240 : 204, on ? 214 : 170);
         }
         for (int i = 0; i < option_count(onglet); ++i) {
             const int o = option_id(onglet,i);
@@ -5469,15 +5483,22 @@ static void dessiner(Img *b, int sur) {
             ligne(b, x, OPT_Y + i * OPT_PAS, w, tr(OPT_NOM[o]), o == O_DISCORD ? NULL : v, sur == i);
             if (o == O_DISCORD) discord_valeur(b, x, OPT_Y + i * OPT_PAS, w, sur == i);
         }
-        static const char *AIDE[N_ONGLETS][2] = {
+        static const char *AIDE[N_ONGLETS + 1][2] = {
             {"Le pseudo est lié à votre profil (progression).", "Discord retrouve votre pseudo sur un autre PC."},
             {"Le dossier du jeu PS4 (CUSA02320).", "La mise à jour 1.02 : trouvée à côté, ou choisie ici."},
-            {"Pris en compte au prochain lancement du jeu.", ""}};
+            {"Pris en compte au prochain lancement du jeu.", ""},
+            {"Se aplica al volver a abrir el juego.", "Con todo apagado, Arena admite 4."}};
         const int ya = OPT_Y + option_count(onglet) * OPT_PAS + 4;
         /* onglet Joueur : l'aide suit la ligne survolee (a quoi servent les amis, le pseudo), sinon ou en est Discord */
         const char *aide1 = tr(AIDE[onglet][0]), *aide2 = tr(AIDE[onglet][1]), *aide3 = NULL;
         int erreur = 0, vert = 0;
-        if (onglet == 0 && community_ui) {
+        if (onglet == EXPERIMENTS_TAB && sur == 0) {
+            aide1 = "Hasta 5 en Arena Survival privada.";
+            aide2 = "Requiere un servidor de pruebas compatible.";
+        } else if (onglet == EXPERIMENTS_TAB && sur == 1) {
+            aide1 = "Solo si el anfitrión juega con 4.";
+            aide2 = "Duplica el límite simultáneo, hasta 24.";
+        } else if (onglet == 0 && community_ui) {
             aide1 = sur == 1 ? tr("Papier : les menus d'Uncharted 3.") : tr("Le pseudo est lié à votre profil (progression).");
             aide2 = sur == 1 ? tr("Bleu : les menus multijoueur du jeu.") : "";
         } else if (onglet == 0) {
@@ -5734,6 +5755,8 @@ static void jouer(int *fin, int *jouer_apres_dl) {
         }
         SetEnvironmentVariableA("U3_COMMUNITY_SESSION", community_session);
         SetEnvironmentVariableA("U3LATAM_ARENA4", community_arena4 ? "1" : "0");
+        SetEnvironmentVariableA("U3LATAM_ARENA5", community_arena5 ? "1" : "0");
+        SetEnvironmentVariableA("U3LATAM_ARENA_ENEMY_BOOST", community_enemy_boost ? "1" : "0");
         if (lancer()) jeu_lance();
         return;
     }
@@ -6968,7 +6991,7 @@ static void clic(int i, int *fin, int *jouer_apres_dl) {
     }
     if (ecran == 1) {
         if (i == RETOUR) { saisie_fin(); ecran = 0; return; }
-        if (i >= ONGLET0 && i < ONGLET0 + N_ONGLETS) { saisie_fin(); onglet = i - ONGLET0; return; }
+        if (i >= ONGLET0 && i < ONGLET0 + option_tab_count()) { saisie_fin(); onglet = i - ONGLET0; return; }
         if (i < 0 || i >= option_count(onglet)) return;
         const int o = option_id(onglet,i);
         if (community_ui && (o == O_PSEUDO || o == O_DISCORD || o == O_SECOURS)) {
@@ -7000,6 +7023,8 @@ static void clic(int i, int *fin, int *jouer_apres_dl) {
             else if (o == O_FRIENDS) tous_friends ^= 1;                          /* ENLIGNE */
             else if (o == O_FLOU) flou ^= 1;                                     /* SANS-FLOU */
             else if (o == O_THEME) theme ^= 1;                                   /* APPARENCE */
+            else if (o == O_ARENA5) community_arena5 ^= 1;
+            else if (o == O_ENEMY_BOOST) community_enemy_boost ^= 1;
             ini_ecrire();
         }
         return;
@@ -7141,7 +7166,10 @@ static void manette_action(int quoi, int *sur, int *fin, int *jouer_apres_dl) {
     case M_L1: case M_R1: {
         const int d = quoi == M_R1 ? 1 : -1;
         if (ecran == 0 && page_amis && !f_conv) { f_clic(F_ONGLET0 + (f_onglet + d + F_N_ONGLETS) % F_N_ONGLETS); *sur = F_ONGLET0 + f_onglet; }
-        else if (ecran == 1) clic(ONGLET0 + (onglet + d + N_ONGLETS) % N_ONGLETS, fin, jouer_apres_dl);
+        else if (ecran == 1) {
+            const int tabs = option_tab_count();
+            clic(ONGLET0 + (onglet + d + tabs) % tabs, fin, jouer_apres_dl);
+        }
         break;
     }
     case M_START:

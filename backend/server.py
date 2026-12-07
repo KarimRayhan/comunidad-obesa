@@ -103,7 +103,9 @@ class Room:
         return b
 class State:
     accounts = None
-    def __init__(self): self.clients={}; self.rooms={}; self.nextid=1; self.invites={}
+    def __init__(self, allow_arena5=False):
+        self.clients={}; self.rooms={}; self.nextid=1; self.invites={}
+        self.allow_arena5 = allow_arena5
 
     def invitation(self, sender, request):
         parts = request.split()
@@ -197,7 +199,11 @@ class State:
             token=u32(m,8); cap=u16(m,36)
             if token not in (MATCH,PARTY) or not 1<=cap<=10: raise ValueError('invalid room create')
             if len(self.rooms)>=128: self.denied(c,token); return
-            r=Room(self.nextid,token,u32(m,12),min(cap, 4),bytes(m[40:168]),c,u16(m,24),m[39]); self.nextid+=1; self.rooms[r.id]=r
+            party = c.rooms.get(PARTY)
+            five = self.allow_arena5 and cap == 5 and (
+                token == PARTY or (party is not None and party.max == 5 and party.owner is c)
+            )
+            r=Room(self.nextid,token,u32(m,12),5 if five else min(cap, 4),bytes(m[40:168]),c,u16(m,24),m[39]); self.nextid+=1; self.rooms[r.id]=r
             log.info('create room=%x kind=%s requested=%d assigned=%d', r.id, 'match' if token == MATCH else 'party', cap, r.max)
             self.join(c,r,m[38],m[168:232]); return
         if op==0x130:
@@ -419,7 +425,7 @@ async def main():
             if type(entry['mtime']) is not int or not 0 <= entry['mtime'] <= 4102444800: raise ValueError(f'Invalid cache timestamp: {path}')
         Assets.cache_index=index
         log.info('cache-date mode enabled for %d URLs (no asset bodies)',len(index))
-    state=State(); servers=[await asyncio.start_server(handler,host,port,family=2) for handler,port in [(state.lobby,7303),(functools.partial(cryptonet,state=state),7300),(location,7301)]]
+    state=State(allow_arena5=account_service and os.getenv('U3LATAM_ARENA5') == '1'); servers=[await asyncio.start_server(handler,host,port,family=2) for handler,port in [(state.lobby,7303),(functools.partial(cryptonet,state=state),7300),(location,7301)]]
     transport,_=await asyncio.get_running_loop().create_datagram_endpoint(lambda:Relay(state),local_addr=(host,7305),family=2)
     class LabAssets(Assets):
         accounts = Accounts(Path(os.getenv('ACCOUNT_DB', 'comunidad.sqlite3'))) if account_service else None

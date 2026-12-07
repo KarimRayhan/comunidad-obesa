@@ -101,7 +101,7 @@ typedef struct {
 static unsigned char *image;
 static uint64_t image_size;
 static int arena4_requested, arena4_enabled;
-static int arena5_requested, arena_enemy_boost;
+static int arena5_requested;
 static int trace;
 static volatile uint64_t frames;
 
@@ -43203,18 +43203,6 @@ static void ABI arena4_remote_actor(U3Regs *r) {
     if (arena_extra_actor_name((const unsigned char *)(uintptr_t)r->rax)) r->rax = 0;
 }
 
-/* The battle-manager script queries this native for its simultaneous NPC budget. */
-static int64_t ABI arena_npc_limit(void) {
-    unsigned char *ngm = image + U3_NGM;
-    const unsigned char *group = image[U3_NETGAME + NG_MP_ACTIVE]
-        ? ((U3SpawnGroup)(uintptr_t)(image + U3_SPAWN_GROUP))(ngm) : NULL;
-    const int32_t limit = group ? *(const int32_t *)(group + 0x60) : 15;
-    if (!arena4_survival_active() || !ngm[NGM_STARTED] || !nd_host() || arena_wave_roster(ngm) != 4 ||
-        limit <= 0 || limit >= 24) return limit;
-    /* Leave eight slots free in the original 32-entry NPC manager. */
-    return limit > 12 ? 24 : limit * 2;
-}
-
 static unsigned build_observe(unsigned char *p, void *handler, const unsigned char *replayed,
                               unsigned length, uintptr_t resume);
 static unsigned build_observe_mid(unsigned char *p, void *handler, const unsigned char *replayed,
@@ -43309,9 +43297,6 @@ static const U3Site sites[] = {
     {"Arena Survival fifth tracker lookup", 0x729440, 8,
      {0x48, 0x8b, 0x94, 0xcb, 0xa0, 0x01, 0x00, 0x00, 0x48, 0x85, 0xd2, 0x74, 0x28, 0x85, 0xc0, 0xc6},
      U3_STUB, (void *)(uintptr_t)arena5_build_team_read},
-    {"Arena Survival four-player NPC budget", 0x41a6b0, 7,
-     {0x55, 0x48, 0x89, 0xe5, 0x48, 0x8d, 0x0d, 0x9d, 0xb5, 0x3b, 0x01, 0xb8, 0x0f, 0x00, 0x00, 0x00},
-     U3_REPLACE, (void *)arena_npc_limit},
     {"Arena Survival late join team", 0x72ab81, 9,
      {0x41, 0xbf, 0x01, 0x00, 0x00, 0x00, 0x45, 0x31, 0xf6, 0x43, 0xc6, 0x84, 0x2c, 0xf7, 0x06, 0x00},
      U3_STUB, (void *)(uintptr_t)arena4_build_join_team},
@@ -44975,9 +44960,7 @@ void runtime_u3mp_install(unsigned char *base, uint64_t size) {
     const char *arena4 = getenv("U3LATAM_ARENA4");
     arena4_requested = arena4 && !strcmp(arena4, "1") && community_header[0];
     const char *arena5 = getenv("U3LATAM_ARENA5");
-    const char *boost = getenv("U3LATAM_ARENA_ENEMY_BOOST");
     arena5_requested = arena4_requested && arena5 && !strcmp(arena5, "1");
-    arena_enemy_boost = arena4_requested && boost && !strcmp(boost, "1");
     arena4_enabled = 0;
     unsigned arena4_sites_installed = 0;
     const size_t count = sizeof(sites) / sizeof(sites[0]);
@@ -45003,7 +44986,6 @@ void runtime_u3mp_install(unsigned char *base, uint64_t size) {
         if (!arena4_requested &&
             (s->handler == (void *)arena4_initial_spawner || s->handler == (void *)arena4_wave_point ||
              s->handler == (void *)arena5_collect_tracker)) continue;
-        if (!arena_enemy_boost && s->handler == (void *)arena_npc_limit) continue;
         if (!diag && s->handler && site_is_diag(s->handler)) { ++diag_left; continue; }   /* lot moteur 0.8.4 (A2): DIAG-SITES */
         if (s->offset + sizeof(s->expected) > size || memcmp(image + s->offset, s->expected, sizeof(s->expected))) {
             DPRINTF("U3MP: %s at image offset %#" PRIx64 ": original bytes differ, skipped\n", s->name, s->offset);

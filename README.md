@@ -12,12 +12,12 @@ Desde v6, el pie de la ventana muestra la versión aplicada. Una instalación nu
 
 Arena Survival admite cuatro jugadores por defecto desde v11. En partida se verificaron el inicio con los cuatro cuerpos y el ajuste que evita el cruce de posiciones tras recibir daño o reaparecer.
 
-En v12, **Ajustes → Pruebas** abre **Funciones experimentales**. Las dos opciones vienen apagadas y se aplican al volver a abrir el juego.
+Desde v12, **Ajustes → Pruebas** abre **Funciones experimentales**. Arena para cinco viene apagada y el ajuste se aplica al volver a abrir el juego.
 
 - **Arena para 5 jugadores** requiere v12 en todos los clientes y `U3LATAM_ARENA5=1` en el backend de pruebas, enlazado a localhost o a la interfaz Hamachi configurada. El anfitrión debe activar la opción antes de crear la sala privada de Arena Survival. El protocolo de salas acepta cinco plazas y rechaza la sexta en pruebas automatizadas. Sigue pendiente una partida real completa de cinco jugadores.
-- **Límite de enemigos x2** se activa en el launcher del anfitrión. Cuando hay exactamente cuatro jugadores de Arena Survival, eleva el límite simultáneo que consulta el gestor de enemigos, hasta 24. La cantidad total de enemigos por ronda depende del guion de cada mapa. Sigue pendiente verificar el efecto en partida.
-
 En v13, el aviso inicial de Comunidad Obesa muestra la imagen de bienvenida bajo el mensaje. La imagen se incorpora al runtime durante la compilación y está disponible aunque Discord no responda.
+
+La v14 retira **Límite de enemigos x2**. Una partida de Arena Survival con cuatro jugadores y el ajuste activo se cerró en `NpcManager::Register` al intentar superar la comprobación `m_npcCount < 9`. El motor vuelve a usar su presupuesto original y conserva la protección.
 
 El launcher de Comunidad Obesa consulta GitHub Releases al abrir. Verifica la firma RSA del manifiesto con la clave pública instalada y verifica el tamaño y SHA-256 del ZIP antes de reemplazar sus archivos. Si ya estás al día o GitHub no responde, el launcher abre normalmente. Se conservan los datos de cuenta y la configuración del cliente. Si una descarga tarda más que la espera inicial, se puede aplicar la próxima vez que abras el launcher.
 

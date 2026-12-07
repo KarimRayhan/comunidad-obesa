@@ -19,6 +19,14 @@ En v13, el aviso inicial de Comunidad Obesa muestra la imagen de bienvenida bajo
 
 La v14 retira **Límite de enemigos x2**. Una partida de Arena Survival con cuatro jugadores y el ajuste activo se cerró en `NpcManager::Register` al intentar superar la comprobación `m_npcCount < 9`. El motor vuelve a usar su presupuesto original y conserva la protección.
 
+### Prueba de Aventura para cuatro
+
+Desde v15, **Ajustes → Pruebas → Aventura Airport de 4** habilita el modo experimental en **Airport** (`NET_GAME_COOP_AIRPORT`, tipo `0x0b`). Viene apagado. Los cuatro clientes deben activarlo antes de tocar **Jugar** y entrar en la sala antes de iniciar la partida. Para recopilar estados de aparición y fundido, usar `GOW3_U3MP_DIAG=1` y `U3LATAM_ARENA_FADE_DIAG=1`.
+
+El servidor ya admite salas de cuatro. El anfitrión pide esa capacidad solo desde el inicio de una partida privada de Airport con cuatro integrantes. El motor asigna al cuarto tracker el equipo 0 y reutiliza la apariencia de Drake y el primer punto de aparición. Su actor se registra como `NetCharacter-3`. Los límites originales de los NPC siguen activos.
+
+Las comprobaciones automatizadas cubren la selección de Airport, el equipo, la copia de la apariencia y el índice del punto de aparición. La primera prueba en juego debe verificar la cinemática inicial, cuatro cuerpos independientes, daño y reanimación del cuarto jugador, y el paso por un checkpoint. El ingreso tardío y la reconexión quedan para pruebas posteriores.
+
 El launcher de Comunidad Obesa consulta GitHub Releases al abrir. Verifica la firma RSA del manifiesto con la clave pública instalada y verifica el tamaño y SHA-256 del ZIP antes de reemplazar sus archivos. Si ya estás al día o GitHub no responde, el launcher abre normalmente. Se conservan los datos de cuenta y la configuración del cliente. Si una descarga tarda más que la espera inicial, se puede aplicar la próxima vez que abras el launcher.
 
 Descargá [ComunidadObesa-Red.exe](https://github.com/KarimRayhan/comunidad-obesa/releases/download/v1-instalador/ComunidadObesa-Red.exe). Si detecta `Cliente-Comunidad`, abre el launcher y consulta las actualizaciones. Si todavía faltan carpetas, muestra una ventana para elegir el cliente, el juego de PS4 y dónde instalar. Después abre el launcher automáticamente. La instalación conserva la ubicación elegida y deja configurado el servidor de Hamachi de Comunidad Obesa.

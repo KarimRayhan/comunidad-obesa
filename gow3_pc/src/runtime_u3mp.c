@@ -102,6 +102,8 @@ static unsigned char *image;
 static uint64_t image_size;
 static int arena4_requested, arena4_enabled;
 static int arena5_requested;
+static int adventure4_requested;
+static int adventure4_airport(void);
 static int trace;
 static volatile uint64_t frames;
 
@@ -5146,6 +5148,9 @@ static int32_t ABI sm_room_create(U3SessionManager *sm, unsigned char *s, int32_
     (void)unused;
     if (arena4_enabled && arena5_requested && s == image + U3_PARTY && max == 10)
         max = 5;
+    if (s == image + U3_MATCH_SESSION && from == 0x66eb94 && max == 3 && adventure4_airport() &&
+        ((U3SessionPlayerCount)(uintptr_t)(image + U3_SESSION_PLAYER_COUNT))(image + U3_PARTY) == 4)
+        max = 4;
     if (sm_case(sm, s) < 0) {                                                  /* 0x38371c..0x383760, -1 (0x383ae8) */
         if (sm_should_log(4))
             DPRINTF("U3MP: SM+0x20 RoomCreate(%s, max %d) from image offset %#" PRIx64 ": not registered, -1\n",
@@ -12081,9 +12086,26 @@ static const unsigned char *net_game_entry(void) {
 }
 /* PS3 0x30e004: the entry's game type (+0xc, 0x30e070), 0 without an entry. */
 static int32_t net_game_type(const unsigned char *entry) { return entry ? *(const int32_t *)(entry + 0xc) : 0; }
+
+static int adventure4_airport(void) {
+    if (!arena4_enabled || !adventure4_requested ||
+        *(const volatile uint32_t *)(image + U3_NETGAME + NG_MODE) != 2) return 0;
+    const unsigned char *entry = net_game_entry();
+    if (net_game_type(entry) != 0xb || n18_le32(entry) != 0x1c37ceb7u ||
+        n18_le32(entry + 4) != 0xd3925240u) return 0;  /* NET_GAME_COOP_AIRPORT, airport-adv */
+    const unsigned char *const *looks = *(const unsigned char *const *const *)(entry + 0x70);
+    return looks && looks[0] && looks[0][0] == 3;  /* Authored Drake look after coop_heros_fix. */
+}
+
+static int adventure4_active(void) {
+    const unsigned char *session = image + U3_MATCH_SESSION;
+    return adventure4_airport() && *(const volatile uint64_t *)(session + SESSION_ROOM) &&
+           *(const volatile uint32_t *)(session + SESSION_MAX_PLAYERS) == 4;
+}
 /* PS3 0x3102dc, the party's maximum: by type (0x31034c..0x3103f4), 0 past 0x13 or without an entry. */
 static uint32_t party_max_players(const unsigned char *entry) {
     const uint32_t type = (uint32_t)net_game_type(entry);
+    if (type == 0xb && adventure4_airport()) return 4;
     return entry && type <= 0x13 ? *(const uint32_t *)(image + U3_GAME_TYPE_MAX + 4 * type) : 0;
 }
 /* PS3 0x30e08c(NGM, 0), the minimum (jump table 0x30e12c with r4 = 0, as 0x298aa8 calls it): 2 for types 4, 8..0xb, 0xd,
@@ -12489,7 +12511,8 @@ static void ABI on_start_match_action(const U3ClickArgs *a) {
            (int)*(volatile int16_t *)(image + U3_NGM + 0x661c), (int)type, (unsigned)n, (unsigned)max_players,
            (unsigned)min_players, no_min ? " (option +0x7c: min not checked)" : "");
     /* A fifth member is supported only for the opted-in custom Survival match. */
-    if (arena4_enabled && n >= 5 && (type != 0x11 || !arena5_requested || n > 5)) {
+    if (arena4_enabled && ((type == 0xb && n > max_players) ||
+        (n >= 5 && (type != 0x11 || !arena5_requested || n > 5)))) {
         message_box(mh, SID_MENU_TOO_MANY_PARTY_MEMBERS_GAME, SID_MENU_OK, SID_BUTTON_TOO_MANY_PARTY_MEMBERS_GAME, 0, 0,
                     SID_ICON_NET_WARNING);
         return;
@@ -13343,20 +13366,24 @@ static void arena_fade_diag(unsigned char *ngm, unsigned char *local, int starte
         const char *value = getenv("U3LATAM_ARENA_FADE_DIAG");
         enabled = u3mp_diag_on() && value && !strcmp(value, "1");
     }
-    if (!enabled || SP_I32(local, TR_INDEX) != 0 || net_game_type(net_game_entry()) != 0x11) return;
+    if (!enabled || SP_I32(local, TR_INDEX) != 0) return;
+    const int adventure = adventure4_active();
+    if (!adventure && net_game_type(net_game_entry()) != 0x11) return;
     const unsigned flags = (unsigned)started | ((unsigned)all_spawned << 1) |
                            ((unsigned)force << 2) | ((unsigned)late << 3);
     if (flags == last_flags && (all_spawned || frames - last_frame < 120)) return;
     last_flags = flags;
     last_frame = frames;
-    printf("Comunidad Obesa: Arena fade frame=%" PRIu64 " started=%d all_spawned=%d force=%d late=%d latch=%u hold=%d\n",
-           (uint64_t)frames, started, all_spawned, force, late, SP_U8(ngm, 0x79b4u), SP_I32(ngm, NGM_FADE_HOLD));
+    printf("Comunidad Obesa: %s fade frame=%" PRIu64 " started=%d all_spawned=%d force=%d late=%d latch=%u hold=%d\n",
+           adventure ? "Airport Adventure" : "Arena", (uint64_t)frames, started, all_spawned, force, late,
+           SP_U8(ngm, 0x79b4u), SP_I32(ngm, NGM_FADE_HOLD));
     for (unsigned i = 0; i < 10; ++i) {
         unsigned char *tracker = ngm + NGM_TRACKERS + TR_SIZE * i;
         if (!SP_U8(tracker, TR_ACTIVE)) continue;
-        printf("Comunidad Obesa: Arena tracker slot=%u net=%#x team=%d spawner=%d point=%#x spawned=%u inactive=%u "
+        printf("Comunidad Obesa: %s tracker slot=%u net=%#x team=%d spawner=%d point=%#x spawned=%u inactive=%u "
                "spawn_gate_77c=%u late_first=%u body=%u\n",
-               i, (unsigned)sp_net_id(tracker), SP_I32(tracker, TR_TEAM), SP_I32(tracker, TR_OUTFIT),
+               adventure ? "Airport Adventure" : "Arena", i, (unsigned)sp_net_id(tracker),
+               SP_I32(tracker, TR_TEAM), SP_I32(tracker, TR_OUTFIT),
                SP_U32(tracker, TR_POINT), SP_U8(tracker, TR_SPAWNED), SP_U8(tracker, TR_INACTIVE), SP_U8(tracker, 0x77cu),
                SP_U8(tracker, TR_LATE_FIRST), sp_handle(tracker + TR_BODY) != NULL);
     }
@@ -13379,10 +13406,11 @@ static unsigned arena_match_capacity(void) {
            SP_U32(match, SESSION_MAX_PLAYERS) == 5 ? 5 : 4;
 }
 
-static const char *arena_extra_actor_name(const unsigned char *tracker) {
-    if (!arena4_enabled || net_game_type(net_game_entry()) != 0x11 ||
-        !SP_U8(tracker, TR_ACTIVE) || SP_I32(tracker, TR_TEAM) != 0) return NULL;
+static const char *coop_extra_actor_name(const unsigned char *tracker) {
+    if (!arena4_enabled || !SP_U8(tracker, TR_ACTIVE) || SP_I32(tracker, TR_TEAM) != 0) return NULL;
     const int index = SP_I32(tracker, TR_CHARACTER_NO);
+    if (adventure4_active()) return index == 3 ? "NetCharacter-3" : NULL;
+    if (net_game_type(net_game_entry()) != 0x11) return NULL;
     if (index == 3 && SP_I32(tracker, TR_OUTFIT) == 0) return "NetCharacter-3";
     if (index == 4 && arena_match_capacity() == 5) return "NetCharacter-4";
     return NULL;
@@ -14083,7 +14111,7 @@ static uint8_t port_36e6dc(unsigned char *t, uint32_t point) {
     uint32_t outfit = 0;   /* 0x36f320..0x36f3d0 0x958eb4 = 0x789609..0x7899c8: the co-op / spoiler outfit */
     if (image[U3_NETGAME + NG_MP_ACTIVE]) {
         const int32_t o = SP_I32(t, TR_OUTFIT);
-        const char *extra_actor_name = arena_extra_actor_name(t);
+        const char *extra_actor_name = coop_extra_actor_name(t);
         if (extra_actor_name) {
             const U3StringId string_id = *(const U3StringId *)(image + U3_STRING_ID_PTR);
             outfit = string_id(0, extra_actor_name, 1);
@@ -43152,14 +43180,28 @@ static int arena4_survival_active(void) {
 static void ABI arena4_team_limit(U3Regs *r) {
     uint64_t *const limit = &r->ret + 1;  /* saved r14 above the stub's stack pointer */
     const unsigned players = (uint32_t)r->r8;
-    if (players < 4 || players > 5 || *limit != 3 || !arena4_survival_active() ||
-        players > arena_match_capacity()) return;
+    if (players < 4 || players > 5 || *limit != 3) return;
+    if (players == 4 && adventure4_active()) {
+        *limit = 4;
+        DPUTS("Comunidad Obesa: Airport Adventure assigning four players to team 0");
+        return;
+    }
+    if (!arena4_survival_active() || players > arena_match_capacity()) return;
     *limit = players;
     DPRINTF("Comunidad Obesa: AssignTeams assigning %u Arena Survival players to team 0\n", players);
 }
 
     /* The fourth and fifth tracker reuse authored spawners 0 and 1. */
 static void ABI arena4_initial_spawner(U3Regs *r) {
+    if (r->rcx == 3 && adventure4_active()) {
+        unsigned char *tracker = (unsigned char *)(uintptr_t)r->rdx;
+        const unsigned char *const *looks = *(const unsigned char *const *const *)(net_game_entry() + 0x70);
+        if (looks && looks[0]) memcpy(tracker + TR_INFO_HERO, looks[0], 0x28);
+        r->rsi = 0;
+        DPRINTF("Comunidad Obesa: Airport fourth tracker uses spawner 0 and story appearance %u\n",
+                tracker[TR_INFO_HERO]);
+        return;
+    }
     if ((r->rcx == 3 || r->rcx == 4) && (uint32_t)r->rsi == r->rcx && arena4_survival_active()) {
         r->rsi = r->rcx - 3;
         DPRINTF("Comunidad Obesa: Arena ordinal %u shares cooperative spawner %u\n", (unsigned)r->rcx, (unsigned)r->rsi);
@@ -43186,6 +43228,10 @@ static void ABI arena4_join_team(U3Regs *r) {
  * shares ordinal 0; keep the fourth tracker and its native spawn state independent. */
 static void ABI arena4_wave_continue(U3Regs *r) {
     /* 0x739f3e reloads the untouched ordinal before incrementing it. */
+    if (r->rax == 2 && adventure4_active() && arena_wave_roster(image + U3_NGM) == 4) {
+        r->rax = 1;
+        return;
+    }
     if ((r->rax == 2 || r->rax == 3) && arena4_survival_active()) {
         const unsigned players = arena_wave_roster(image + U3_NGM);
         if (players > r->rax + 1 && players <= arena_match_capacity()) r->rax = 1;
@@ -43193,6 +43239,11 @@ static void ABI arena4_wave_continue(U3Regs *r) {
 }
 
 static void ABI arena4_wave_point(U3Regs *r) {
+    if (r->rax == 3 && adventure4_active()) {
+        r->rax = 0;
+        DPUTS("Comunidad Obesa: Airport fourth tracker uses authored spawn point 0");
+        return;
+    }
     if ((r->rax == 3 || r->rax == 4) && arena4_survival_active()) {
         r->rax -= 3;
         DPRINTF("Comunidad Obesa: wave start reuses authored spawn point %u\n", (unsigned)r->rax);
@@ -43200,7 +43251,7 @@ static void ABI arena4_wave_point(U3Regs *r) {
 }
 
 static void ABI arena4_remote_actor(U3Regs *r) {
-    if (arena_extra_actor_name((const unsigned char *)(uintptr_t)r->rax)) r->rax = 0;
+    if (coop_extra_actor_name((const unsigned char *)(uintptr_t)r->rax)) r->rax = 0;
 }
 
 static unsigned build_observe(unsigned char *p, void *handler, const unsigned char *replayed,
@@ -44961,6 +45012,8 @@ void runtime_u3mp_install(unsigned char *base, uint64_t size) {
     arena4_requested = arena4 && !strcmp(arena4, "1") && community_header[0];
     const char *arena5 = getenv("U3LATAM_ARENA5");
     arena5_requested = arena4_requested && arena5 && !strcmp(arena5, "1");
+    const char *adventure4 = getenv("U3LATAM_ADVENTURE4");
+    adventure4_requested = arena4_requested && adventure4 && !strcmp(adventure4, "1");
     arena4_enabled = 0;
     unsigned arena4_sites_installed = 0;
     const size_t count = sizeof(sites) / sizeof(sites[0]);
@@ -45041,6 +45094,8 @@ void runtime_u3mp_install(unsigned char *base, uint64_t size) {
             printf("Comunidad Obesa: Arena Survival capacity %d (teams and wave spawn ready)\n", arena5_requested ? 5 : 4);
         else puts("Comunidad Obesa: Arena Survival capacity patch refused");
     }
+    if (adventure4_requested && arena4_enabled)
+        puts("Comunidad Obesa: Airport Adventure 4P lab enabled");
     bm_install(image, image_size);   /* BM (bitmask): after the hook table, before the stub page is closed */
     DWORD old;
     VirtualProtect(page, STUB_AREA, PAGE_EXECUTE_READ, &old);
